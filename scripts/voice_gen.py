@@ -8,12 +8,13 @@
 
 Needs GOOGLE_API_KEY (or GEMINI_API_KEY) with a TTS model enabled, and ffmpeg on PATH.
 Output: 24 kHz mono MP3 (48 kbps) in public/voice/<id>.mp3, plus public/voice/manifest.json
-({id: {d: seconds, t: text}}); the game plays a file only when its recorded text matches the line on screen.
+({id: {d: seconds, t: text, h: content hash}}); the game plays a file only when its recorded text matches the line
+on screen (`npm run dev` and `npm run build` warn about lines that have none).
 Voice: Erinome on gemini-2.5-flash-preview-tts, a young Northern girl at a brisk pace. Picked over Zephyr, Aoede,
 Laomedeia, Leda (and the earlier Vindemiatrix) for the highest pitch, fastest delivery and the clearest long readings by
 Whisper. gemini-3.8-flash-tts reads a plain-text style prompt aloud; it needs [bracket tags] instead.
 """
-import base64, json, os, subprocess, sys, tempfile, time, urllib.error, urllib.request, wave
+import base64, hashlib, json, os, subprocess, sys, tempfile, time, urllib.error, urllib.request, wave
 from pathlib import Path
 
 MODEL = os.environ.get('TTS_MODEL', 'gemini-2.5-flash-preview-tts')
@@ -43,8 +44,14 @@ def tts(text: str, style: str, voice: str) -> bytes:
         try:
             with urllib.request.urlopen(req, timeout=180) as r:
                 d = json.load(r)
-            part = d['candidates'][0]['content']['parts'][0]['inlineData']
-            return base64.b64decode(part['data'])
+            cand = (d.get('candidates') or [{}])[0]
+            parts = cand.get('content', {}).get('parts')
+            if not parts:  # now and then the model answers without audio (finishReason OTHER): ask again
+                if attempt < 6:
+                    time.sleep(3)
+                    continue
+                sys.exit(f"TTS returned no audio ({cand.get('finishReason')})")
+            return base64.b64decode(parts[0]['inlineData']['data'])
         except urllib.error.HTTPError as e:
             msg = e.read().decode('utf-8', 'replace')[:300]
             if e.code in (429, 500, 503) and attempt < 6:
@@ -73,6 +80,11 @@ def save_mp3(pcm: bytes, out: Path) -> float:
     probe = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', str(out)],
                            capture_output=True, text=True, check=True)
     return round(float(probe.stdout.strip()), 2)
+
+
+def digest(mp3: Path) -> str:
+    """Short content hash: the game fetches <id>.mp3?v=<hash>, so a new take never comes from a browser cache."""
+    return hashlib.sha1(mp3.read_bytes()).hexdigest()[:10]
 
 
 def spoken(text: str) -> str:
@@ -115,7 +127,10 @@ def main():
     for lid in gone:
         manifest.pop(lid)
         (OUT / f'{lid}.mp3').unlink(missing_ok=True)
-    if gone:
+    unhashed = [k for k, e in manifest.items() if isinstance(e, dict) and 'h' not in e and (OUT / f'{k}.mp3').exists()]
+    for lid in unhashed:  # recordings from before hashes were kept
+        manifest[lid]['h'] = digest(OUT / f'{lid}.mp3')
+    if gone or unhashed:
         manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding='utf-8')
     for item in lines:
         lid = item['id']
@@ -141,7 +156,7 @@ def main():
                 t.unlink(missing_ok=True)
         else:
             secs = save_mp3(tts(spoken(item['text']), item.get('style', STYLE), VOICE), out)
-        manifest[lid] = {'d': secs, 't': item['text']}
+        manifest[lid] = {'d': secs, 't': item['text'], 'h': digest(out)}
         # merge with what is on disk, so two runs on different lines can share the manifest
         disk = json.loads(manifest_path.read_text(encoding='utf-8')) if manifest_path.exists() else {}
         disk[lid] = manifest[lid]

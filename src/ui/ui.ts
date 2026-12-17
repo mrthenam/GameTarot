@@ -27,6 +27,7 @@ const SVG = {
   sound: '<svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg>',
   mute: '<svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="m17 9 5 6m0-6-5 6"/></svg>',
   close: '<svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>',
+  copy: '<svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>',
 };
 
 export class UI {
@@ -197,10 +198,10 @@ export class UI {
   }
 
   // ------------------------------------------------------------ result
-  /** Shows the reading + gift. Resolves when the player chooses to draw again / close. */
   /**
-   * The reading and the gift. `speech` is when her recorded reading starts and how long it runs
-   * (s from now): the message then types out along with her voice.
+   * The reading and the gift; resolves when the player draws again. `speech` is when her recorded
+   * reading starts and how long it runs (s from now): the whole reading is on the panel at once and
+   * each word lights up as she says it, so nothing scrolls and the gift stays in view.
    */
   showResult(r: DrawResult, turnsLeft: number, speech?: { delay: number; dur: number } | null): Promise<void> {
     const rar = RARITY[r.prize.rarity];
@@ -209,75 +210,85 @@ export class UI {
     p.style.setProperty('--tier', rar.color);
     p.className = `result tier-${r.prize.rarity}`;
     const item = r.item;
-    const voucher = item.code
-      ? `<div class="voucher">
-           <div class="v-cap">Mã quà của bạn</div>
-           <button class="v-code" data-copy="${esc(item.code)}">${esc(item.code)}<small>Chạm để sao chép</small></button>
-           <div class="v-meta">${item.expires ? `Hạn dùng: ${fmtDate(item.expires)} · ` : ''}${esc(this.cfg.redeemNote)}</div>
-         </div>`
+    const words = card.message.split(' ');
+    const code = item.code
+      ? `<button class="v-code" data-copy="${esc(item.code)}" aria-label="Sao chép mã ${esc(item.code)}">
+           <span>${esc(item.code)}</span>${SVG.copy}
+         </button>
+         <div class="v-meta">${item.expires ? `Hạn dùng ${fmtDate(item.expires)} · ` : ''}${esc(this.cfg.redeemNote)}</div>`
       : '';
-    const extra = r.prize.extraTurns > 0 ? `<div class="extra">+${r.prize.extraTurns} lượt bốc đã được cộng!</div>` : '';
+    const extra = r.prize.extraTurns > 0 ? `<div class="extra">+${r.prize.extraTurns} lượt bốc đã được cộng</div>` : '';
     const next = turnsLeft > 0 ? `Bốc tiếp <span>· còn ${turnsLeft} lượt</span>` : 'Quay lại căn phòng';
     p.innerHTML = `
-      <div class="r-rarity"><span>✦ ${rar.label} ✦</span></div>
-      <div class="r-card">
-        <div class="r-num">${card.numeral}</div>
-        <div class="r-name">${esc(card.nameVi)}</div>
-        <div class="r-en">${esc(card.nameEn)}</div>
-        ${r.newCard ? `<div class="r-new">Lá mới cho bộ sưu tập · ${this.state.collectedCount}/22</div>` : ''}
+      <div class="r-head">
+        <span class="r-rarity">✦ ${rar.label}</span>
+        ${r.newCard ? `<span class="r-new">Lá mới · ${this.state.collectedCount}/22</span>` : ''}
+      </div>
+      <div class="r-title">
+        <span class="r-num">${card.numeral}</span>
+        <h2 class="r-name">${esc(card.nameVi)}</h2>
+        <span class="r-en">${esc(card.nameEn)}</span>
       </div>
       <div class="r-keys">${card.keywords.map((k) => `<span>${esc(k)}</span>`).join('')}</div>
-      <p class="r-msg" data-msg></p>
-      <div class="r-div"><span>Món quà dành cho bạn</span></div>
+      <p class="r-msg" data-msg>${words.map((w) => `<span>${esc(w)}</span>`).join(' ')}</p>
       <div class="gift">
-        <img src="${iconUrl(r.prize.icon)}" alt="">
-        <div><div class="g-name">${esc(r.prize.name)}</div><div class="g-desc">${esc(r.prize.desc)}</div></div>
+        <div class="g-row">
+          <img src="${iconUrl(r.prize.icon)}" alt="">
+          <div class="g-text">
+            <div class="g-cap">Quà của bạn</div>
+            <div class="g-name">${esc(r.prize.name)}</div>
+            <div class="g-desc">${esc(r.prize.desc)}</div>
+          </div>
+        </div>
+        ${extra}${code}
       </div>
-      ${extra}${voucher}
       <div class="r-actions">
         <button class="btn primary" data-next>${next}</button>
         ${item.code ? '<button class="btn ghost" data-wallet>Túi quà</button>' : ''}
       </div>`;
-    const msgEl = p.querySelector<HTMLElement>('[data-msg]')!;
     p.querySelector<HTMLElement>('[data-copy]')?.addEventListener('click', (e) => {
-      const code = (e.currentTarget as HTMLElement).dataset.copy!;
-      navigator.clipboard?.writeText(code).then(() => this.toast('Đã sao chép mã quà'), () => this.toast(code));
+      const btn = e.currentTarget as HTMLElement;
+      const done = () => {
+        btn.classList.add('copied');
+        this.toast('Đã sao chép mã quà');
+        window.setTimeout(() => btn.classList.remove('copied'), 1600);
+      };
+      navigator.clipboard?.writeText(btn.dataset.copy!).then(done, () => this.toast(btn.dataset.copy!));
     });
     p.querySelector<HTMLElement>('[data-wallet]')?.addEventListener('click', () => this.openWallet());
     p.classList.add('on');
     p.scrollTop = 0;
     const portrait = window.innerWidth < window.innerHeight;
-    void clock.tween(0.7, (k) => {
+    void clock.tween(0.6, (k) => {
       p.style.opacity = String(k);
-      p.style.transform = portrait ? `translateY(${(1 - k) * 60}px)` : `translateX(${(1 - k) * 60}px)`;
+      p.style.transform = portrait ? `translateY(${(1 - k) * 40}px)` : `translateX(${(1 - k) * 40}px)`;
     }, ease.outCubic);
-    // The reading types out with her voice in a few-line window that scrolls like subtitles,
-    // so the gift and the code below it stay in view. Scrolling it by hand stops the follow.
-    const chars = [...card.message];
-    let typing = true;
-    let follow = true;
-    let lastH = 0;
-    const stopFollow = () => (follow = false);
-    msgEl.addEventListener('wheel', stopFollow, { passive: true });
-    msgEl.addEventListener('touchstart', stopFollow, { passive: true });
-    msgEl.addEventListener('scroll', () => msgEl.classList.toggle('scrolled', msgEl.scrollTop > 2), { passive: true });
-    const typeSec = speech ? speech.dur * 0.94 : Math.min(3, chars.length * 0.022);
-    void clock.tween(typeSec, (_, raw) => {
-      if (!typing) return;
-      msgEl.textContent = chars.slice(0, Math.ceil(raw * chars.length)).join('');
-      if (follow && msgEl.scrollHeight !== lastH) {
-        lastH = msgEl.scrollHeight;
-        msgEl.scrollTo({ top: lastH, behavior: 'smooth' });
-      }
-    }, ease.linear, speech ? speech.delay : 0.35);
+
+    // Light the words up with her voice, paced by their length; without a recording, at reading pace.
+    const spans = [...p.querySelectorAll<HTMLElement>('[data-msg] span')];
+    const ends: number[] = [];
+    let acc = 0;
+    for (const w of words) ends.push((acc += w.length + 1) / (card.message.length + 1));
+    let lit = 0;
+    let reading = true;
+    const sec = speech ? speech.dur * 0.96 : card.message.length * 0.045;
+    void clock.tween(sec, (_, raw) => {
+      if (!reading) return;
+      while (lit < spans.length && ends[lit] - 1 / words.length <= raw) spans[lit++].classList.add('lit');
+    }, ease.linear, speech ? speech.delay : 0.3).then(() => spans.forEach((s) => s.classList.add('lit')));
     return new Promise((resolve) => {
       p.querySelector<HTMLElement>('[data-next]')!.addEventListener('click', () => {
         this.audio.click();
-        typing = false;
-        msgEl.textContent = card.message;
+        reading = false;
         resolve();
       }, { once: true });
     });
+  }
+
+  /** Top of the result panel in px when it sits under the card (portrait), else null. */
+  resultTop(): number | null {
+    const p = this.el.result;
+    return p.classList.contains('on') && window.innerWidth < window.innerHeight ? p.offsetTop : null;
   }
 
   async hideResult() {

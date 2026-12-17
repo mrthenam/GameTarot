@@ -81,13 +81,29 @@ export class AudioEngine {
     if (this.ctx) this.master.gain.setTargetAtTime(m ? 0 : 0.9, this.ctx.currentTime, 0.05);
   }
 
+  /**
+   * Reverb tail: decaying noise that also darkens as it fades, the way a real room swallows the
+   * highs first. Plain white noise gave every bell a hissy, grainy tail.
+   */
   private impulse(sec: number): AudioBuffer {
     const ctx = this.ctx!;
     const len = Math.floor(ctx.sampleRate * sec);
     const buf = ctx.createBuffer(2, len, ctx.sampleRate);
     for (let ch = 0; ch < 2; ch++) {
       const d = buf.getChannelData(ch);
-      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6);
+      let lp = 0;
+      let raw = 0, kept = 0;
+      for (let i = 0; i < len; i++) {
+        const k = i / len;
+        const env = Math.pow(1 - k, 2.6);
+        const n = (Math.random() * 2 - 1) * env;
+        lp += (n - lp) * (0.85 - 0.75 * Math.sqrt(k)); // one-pole lowpass, closing over the tail
+        d[i] = lp;
+        raw += n * n;
+        kept += lp * lp;
+      }
+      const gain = Math.sqrt(raw / kept); // same overall loudness as before
+      for (let i = 0; i < len; i++) d[i] *= gain;
     }
     return buf;
   }
@@ -307,11 +323,18 @@ export class AudioEngine {
     [86, 90, 93, 98].forEach((n, k) => this.bell(mtof(n), t + k * 0.06, 1.4, 0.05));
   }
 
+  /**
+   * The doors swing open: a warm D-minor swell under a soft upward shimmer, then the bells. Only
+   * smooth tones: the old 48 Hz sawtooth and low noise rumble came out of phone and laptop speakers
+   * as a buzz.
+   */
   door() {
     if (!this.ok()) return;
     const t = this.now;
-    this.tone(48, t, 2.4, { type: 'sawtooth', gain: 0.05, attack: 0.3, endFreq: 36 });
-    this.noise(t, 2.2, { gain: 0.12, type: 'lowpass', f0: 400, f1: 150, q: 0.5, attack: 0.4, rev: 0.6 });
+    for (const [n, g] of [[50, 0.05], [57, 0.035], [62, 0.025]] as const) {
+      this.tone(mtof(n), t, 2.8, { type: 'sine', gain: g, attack: 0.9, rev: 0.5 });
+    }
+    [74, 77, 81, 86, 89].forEach((n, k) => this.tone(mtof(n), t + 0.15 + k * 0.09, 1.2, { type: 'sine', gain: 0.012, attack: 0.08, rev: 1 }));
     [62, 69, 74, 81].forEach((n, k) => this.bell(mtof(n), t + 0.6 + k * 0.18, 2.6, 0.06));
   }
 }

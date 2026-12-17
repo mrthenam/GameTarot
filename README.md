@@ -26,7 +26,7 @@ npm run voice      # chỉ thu lại những câu mới hoặc đã đổi chữ
 python scripts/voice_check.py --all   # cho Whisper nghe lại để soát lời đọc
 ```
 
-Câu nào đã đổi chữ mà chưa thu lại thì game vẫn hiện chữ, miệng vẫn mấp máy, nhưng không phát giọng cũ (sai lời). Đổi giọng: `TTS_VOICE=Aoede python scripts/voice_gen.py --force --best 3` (thu lại tất cả, mỗi câu giữ bản Whisper nghe rõ nhất).
+Câu nào đã đổi chữ mà chưa thu lại thì game vẫn hiện chữ, miệng vẫn mấp máy, nhưng không phát giọng cũ (sai lời). `npm run dev` và `npm run build` liệt kê những câu này, nên đừng build khi đang thu dở. Mỗi file giọng được tải kèm mã băm nội dung (`?v=`), nên bản thu mới không bao giờ bị trình duyệt lấy nhầm bản cũ trong bộ nhớ đệm. Đổi giọng: `TTS_VOICE=Aoede python scripts/voice_gen.py --force --best 3` (thu lại tất cả, mỗi câu giữ bản Whisper nghe rõ nhất).
 
 ## Quà, số giải và tỉ lệ trúng: trang admin
 
@@ -144,23 +144,29 @@ Máy chủ (`server/botguard.mjs`) và game (`src/core/guard.ts`) chặn bot, c�
   - **Chạm vào phù thủy:** cô ấy khúc khích, nháy mắt và trêu khách.
   - Khi làm phép, mắt và tay phát sáng. Bong bóng thoại tiếng Việt thay đổi theo từng tình huống.
 - Giọng phù thủy (lồng tiếng sẵn bằng Gemini TTS, giọng **Erinome**: cô gái trẻ giọng Bắc, trong, bí ẩn, nói nhanh):
-  - 22 lời đọc lá bài, mỗi lá khoảng 60–70 chữ đọc trong 17–22 giây (khoảng 3,5 chữ/giây), và 27 câu thoại theo tình huống: chào khách, chờ, chọn bài, phá phong ấn, nâng cấp, lật bài, xáo bài, hết lượt, bị chọc.
+  - 22 lời đọc lá bài, mỗi lá 3 câu ngắn (30–37 chữ) đọc trong 8–11 giây, và 25 câu thoại ngắn (1–3 giây) theo tình huống: chào khách, chờ, chọn bài, phá phong ấn, nâng cấp, lật bài, xáo bài, hết lượt, bị chọc.
+  - Câu thoại không được quá cụt: TTS hay đọc méo câu 2–3 chữ (ví dụ "Phá ba phong ấn đi!" thành "Pháp ba phong ấm nê"), nên các câu này có thêm vài chữ cho đủ ngữ cảnh.
   - Miệng mở theo âm lượng thật của câu đang đọc. Khi đọc dài, cô ấy thỉnh thoảng gật, nghiêng đầu, rướn người.
   - Nhạc nền nhỏ lại khi cô ấy nói. Chữ trong bong bóng thoại chạy cùng giọng.
-  - Trên bảng kết quả, lời đọc nằm trong khung 4 dòng (3 dòng trên điện thoại) tự cuộn theo giọng như phụ đề, nên món quà và mã quà luôn hiện. Bấm "Bốc tiếp" là dừng đọc.
+  - Trên bảng kết quả, lời đọc hiện đủ ngay từ đầu, từng chữ sáng lên theo giọng (kiểu karaoke), không cần cuộn. Bấm "Bốc tiếp" là dừng đọc.
+  - Lúc chờ, cô ấy chỉ nhắc khéo tối đa 2 lần, mỗi lần cách nhau 20 giây; câu "xáo bài" chỉ thỉnh thoảng mới nói.
   - File giọng tải khi cần: các câu ngắn tải lúc cửa mở, lời đọc lá bài tải ngay khi biết lá bốc được.
   - Chọn giọng: thử 8 giọng nữ trẻ trên hai model, rồi 5 giọng tốt nhất với ba câu khác nhau, cho Whisper nghe lại để chấm độ rõ tiếng Việt và đo cao độ, tốc độ. Erinome có giọng cao nhất (trẻ nhất), nói nhanh nhất và đọc lời dài rõ nhất (99–100%). Các bản thử nằm trong `asset_src/voice/` (`aud2_*`, `aud4_*`).
-  - Mỗi câu được thu tối đa 3 bản, giữ bản Whisper nghe đúng nhất.
-- Quạt 11 lá bài bay lơ lửng: nâng lên khi rê chuột (trên điện thoại chạm lần 1 để nâng, lần 2 để chọn). Hoạt ảnh xáo và chia bài từ tay phù thủy.
+  - Mỗi câu được thu tối đa 3 bản, giữ bản Whisper nghe đúng nhất. Đợt rút gọn tháng 12/2026 thu trên máy chưa cài Whisper, nên Gemini nghe lại từng câu thay; cả 47 câu đạt 0,75–1,00 (lời đọc lá bài 0,91–1,00).
+  - Nếu file giọng chưa tải xong đúng lúc cần (mạng chậm), game chờ tối đa 0,8 giây với câu ngắn và 2 giây với lời đọc lá bài, thay vì đọc im lặng.
+- Quạt 11 lá bài bay lơ lửng: nâng lên khi rê chuột. Trên điện thoại, chạm lần 1 để nâng (kèm gợi ý "Chạm lần nữa để chọn lá này"), lần 2 để chọn; chạm ra ngoài để hạ lá xuống. Lá bài chỉ chọn được bằng chuột hoặc chạm (không bằng bàn phím), để lớp chặn bot xét được con trỏ đã tới đó thế nào. Hoạt ảnh xáo và chia bài từ tay phù thủy; từ lượt thứ hai trở đi xáo nhanh hơn (khoảng 1,5 giây thay vì 2,5 giây).
 - Chuỗi mở bài hồi hộp:
   1. Lá bài bay tới trước mặt người chơi, vòng tròn ma thuật hiện ra, nhịp tim dồn dập.
   2. **3 tầng phong ấn** phải chạm để phá. Mỗi tầng vỡ lộ dần màu độ hiếm và có thể "nâng cấp" (Xanh → Tím → Hồng → Vàng), tầng cuối có màu chập chờn trước khi chốt.
   3. Lá bài rung mạnh, rồi lật kèm chớp sáng, tia sáng và pháo hạt.
   4. Món quà trồi lên từ sau lá bài.
-- Bảng kết quả: độ hiếm, tên lá bài (Việt/Anh), từ khóa, lời đọc của phù thủy (chữ chạy theo giọng), món quà, mã voucher (chạm để sao chép), hạn dùng.
+- Phá phong ấn: chạm (hoặc Space/Enter) nhanh liên tiếp vẫn được tính, kể cả lúc phong ấn trước còn đang vỡ.
+- Bảng kết quả: độ hiếm và nhãn "Lá mới" cùng một hàng, tên lá bài (Việt/Anh), từ khóa, lời đọc của phù thủy (sáng dần theo giọng), rồi thẻ quà gồm món quà, mã voucher (chạm để sao chép, có dấu xác nhận) và hạn dùng.
 - Vòng lặp giữ chân người chơi: lượt theo ngày với đồng hồ đếm ngược, quà "+1 lượt", thanh *Năng lượng vũ trụ* (bảo đảm quà Hiếm), *Bộ sưu tập* 22 lá (ưu tiên ra lá chưa có), *Túi quà*.
 - Âm thanh tự tổng hợp bằng WebAudio: nhạc nền huyền bí (Rê thứ, harp/pad/celesta), tiếng vỡ phong ấn, nhịp tim, riser, lật bài, quà. Có nút tắt tiếng.
-- Bố cục dọc cho điện thoại (bảng kết quả dạng sheet dưới, nút "Bốc tiếp" luôn hiện) và bố cục ngang cho máy tính.
+- Bố cục dọc cho điện thoại và bố cục ngang cho máy tính. Trên điện thoại, lá bài to và ở giữa màn hình lúc phá phong ấn; khi bảng kết quả trồi lên, lá bài (cùng món quà và vầng sáng) lướt lên khoảng trống phía trên, nên tên lá, món quà và mã quà cùng hiện mà không phải cuộn.
+- Màn chờ "Đang thắp nến…" trong lúc tải, thay cho màn hình đen.
+- Máy yếu: nếu khung hình chậm kéo dài, game tự giảm độ phân giải vẽ (từ 2× xuống dần tới 1×) để giữ mượt.
 - Máy chủ quà (`server/`, Node + SQLite) và trang admin (`admin.html`):
   - quà có tỉ lệ trúng, tổng số giải và giới hạn mỗi ngày;
   - quà dự phòng khi hết quà;
@@ -214,7 +220,7 @@ Script dùng Chrome thật có GPU, bước thời gian cố định 1/30 s (`?c
 | Chiều sâu phù thủy | Bản đồ độ sâu (trắng = gần): phồng theo dáng người, mặt hình bầu dục, hai bàn tay nhô ra | 510×650, đọc trong shader | `src/assets/img/witch_depth.png` (từ `scripts/witch_depth.py`) | 0 |
 | Phù thủy tư thế chữ T | Ảnh tham chiếu toàn thân để tạo mô hình 3D trên Tripo | — (chưa dùng trong game) | `asset_src/witch3d/witch_tpose_clean.png` | 10¢ |
 | Âm thanh | Nhạc nền và hiệu ứng tổng hợp bằng WebAudio | vòng lặp 8 ô nhịp, 72 BPM | `src/audio/audio.ts` | 0 |
-| Giọng phù thủy (49 câu) | Gemini TTS `gemini-2.5-flash-preview-tts`, giọng Erinome (cô gái trẻ giọng Bắc, nói nhanh): 22 lời đọc lá bài và 27 câu thoại. Lời lấy từ `src/data/tarot.ts` và `src/data/lines.ts` | MP3 mono 24 kHz, 48 kbps, tổng 8,4 phút, 3,1 MB; tải khi cần | `public/voice/*.mp3` và `manifest.json` (từ `npm run voice`); các bản thử giọng trong `asset_src/voice/` | ≈ 0,35 $ (ước tính), cộng ≈ 0,46 $ cho bản giọng Vindemiatrix thu trước đó |
+| Giọng phù thủy (47 câu) | Gemini TTS `gemini-2.5-flash-preview-tts`, giọng Erinome (cô gái trẻ giọng Bắc, nói nhanh): 22 lời đọc lá bài và 25 câu thoại. Lời lấy từ `src/data/tarot.ts` và `src/data/lines.ts` | MP3 mono 24 kHz, 48 kbps, tổng 4,3 phút, 1,7 MB; tải khi cần | `public/voice/*.mp3` và `manifest.json` (từ `npm run voice`); các bản thử giọng trong `asset_src/voice/` | ≈ 0,35 $ cho bản đầu (ước tính), ≈ 0,46 $ cho bản giọng Vindemiatrix thu trước đó, dưới 0,2 $ cho bản rút gọn tháng 12/2026 (ước tính) |
 | Texture thủ tục | Phong ấn, vòng ma thuật, tia sáng, khăn nhung, tường đá | — | `src/scene/textures.ts` | 0 |
 
 **Tổng chi phí tạo tài nguyên: ≈ 3,09 $.**

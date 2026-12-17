@@ -17,6 +17,10 @@ type Phase = 'intro' | 'entering' | 'busy' | 'idle' | 'seals' | 'result';
 
 const TIER_COLORS = ['#8fd8ff', '#b98cff', '#ff6fb5', '#ffcf5a'].map((c) => new THREE.Color(c));
 const SEAL_NEUTRAL = new THREE.Color('#e9e2ff');
+/** Where the gift settles on the revealed card (card space): over its top-right corner. */
+const GIFT_AT = new THREE.Vector3(CARD_W * 0.36, CARD_H * 0.38, 0.06);
+/** Distance from the camera of the card being revealed. */
+const REVEAL_DIST = 1.2;
 
 /** Colour (tier) shown after each of the three seals breaks. */
 function sealPlan(T: number): number[] {
@@ -40,7 +44,11 @@ export class Game {
   private gift: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private giftGlow: THREE.Sprite;
   private tapResolve: (() => void) | null = null;
+  /** True from the first seal to the last; taps that land between two seals count for the next ones. */
+  private sealing = false;
+  private pendingTaps = 0;
   private idleTimer = 0;
+  private idleSaid = 0;
   private heartbeatRate = 0;
   private heartbeatT = 0;
   private trail: CardMesh | null = null;
@@ -75,7 +83,15 @@ export class Game {
     });
     canvas.addEventListener('pointerup', (e) => this.tapAt(e.clientX, e.clientY, e.pointerType));
     window.addEventListener('keydown', (e) => {
-      if ((e.key === ' ' || e.key === 'Enter') && this.phase === 'seals') this.tap();
+      const enter = e.key === ' ' || e.key === 'Enter';
+      // Enter/Space on a button the player can see belongs to that button (a hidden one keeps focus too)
+      const onButton = e.target instanceof HTMLElement && !!e.target.closest('button, input, textarea') && e.target.offsetParent !== null;
+      if (e.repeat || (enter && onButton)) return;
+      // Cards are picked by pointer only: the bot guard (src/core/guard.ts) judges how a pointer got there.
+      if (enter && this.sealing) {
+        e.preventDefault();
+        this.sealTap();
+      }
     });
   }
 
@@ -120,21 +136,32 @@ export class Game {
   }
 
   private tapAt(x: number, y: number, type: string) {
-    if (this.phase === 'seals') {
-      this.tap();
+    if (this.sealing) {
+      this.sealTap();
       return;
     }
     if (this.phase !== 'idle') return;
     const c = this.cardAt(x, y);
     if (!c) {
       if (this.witchAt(x, y)) this.poke();
+      else if (type !== 'mouse' && this.deck.hovered) {
+        // tapping beside the fan puts the lifted card back
+        this.setHover(null);
+        this.ui.hint(this.idleHint());
+      }
       return;
     }
     if (type !== 'mouse' && this.deck.hovered !== c) {
       this.setHover(c); // first tap on touch lifts the card
+      this.ui.hint('Chạm lần nữa để chọn lá này');
       return;
     }
     void this.pickCard(c);
+  }
+
+  private sealTap() {
+    if (this.phase === 'seals') this.tap();
+    else this.pendingTaps = Math.min(2, this.pendingTaps + 1);
   }
 
   /** Break the next seal (also called by the capture script). */
@@ -145,7 +172,15 @@ export class Game {
   }
 
   private waitTap(): Promise<void> {
+    if (this.pendingTaps > 0) {
+      this.pendingTaps--;
+      return Promise.resolve();
+    }
     return new Promise((r) => (this.tapResolve = r));
+  }
+
+  private idleHint() {
+    return this.state.pityReady ? '✦ Năng lượng đầy — lá tiếp theo chắc chắn <b>Hiếm</b> trở lên ✦' : 'Hãy chọn một lá bài';
   }
 
   // ------------------------------------------------------------ per frame
@@ -176,8 +211,10 @@ export class Game {
 
     if (this.phase === 'idle') {
       this.idleTimer += dt;
-      if (this.idleTimer > 14 && this.state.turns > 0 && !this.voice.speaking) {
+      // a nudge now and then, not a running commentary
+      if (this.idleTimer > 20 && this.idleSaid < 2 && this.state.turns > 0 && !this.voice.speaking) {
         this.idleTimer = 0;
+        this.idleSaid++;
         void this.say(pick(LINES.idle), 2.6);
         this.stage.witch.gesture('tilt');
       }
@@ -213,8 +250,8 @@ export class Game {
     w.lookAt('player');
     w.setMood('warm');
     w.gesture('bow');
-    void this.say(LINES.welcome[0], 3.4);
-    await clock.wait(1.4);
+    void this.say(LINES.welcome[0], 3);
+    await clock.wait(1.1);
     w.castTarget = 1;
     w.setMood('focus');
     w.lookAt('down');
@@ -228,6 +265,7 @@ export class Game {
   private enterIdle() {
     this.phase = 'idle';
     this.idleTimer = 0;
+    this.idleSaid = 0;
     this.ui.refreshCounters();
     this.ui.setTurns(this.state.turns);
     const w = this.stage.witch;
@@ -238,7 +276,7 @@ export class Game {
       w.setMood('warm');
       this.deck.interactive = true;
       this.deck.dimOthers(null, 0);
-      this.ui.hint(this.state.pityReady ? '✦ Năng lượng đầy — lá tiếp theo chắc chắn <b>Hiếm</b> trở lên ✦' : 'Hãy chọn một lá bài');
+      this.ui.hint(this.idleHint());
     } else {
       this.deck.interactive = false;
       this.deck.dimOthers(null, 0.6);
@@ -248,16 +286,56 @@ export class Game {
     }
   }
 
-  /** Reveal-card placement: left of the result panel (landscape) or above it (portrait). */
+  /**
+   * Reveal-card placement: left of where the result panel will be (landscape), or big and central
+   * on a phone for the seals; there it moves up above the panel later (fitAbove).
+   */
   private revealPose() {
     const portrait = this.stage.aspect < 1;
-    const dist = 1.2;
-    const vh = this.stage.viewHeight(dist);
+    const vh = this.stage.viewHeight(REVEAL_DIST);
     const vw = vh * this.stage.aspect;
-    let h = portrait ? vh * 0.33 : vh * 0.6;
-    h = Math.min(h, (vw * (portrait ? 0.6 : 0.42)) * (CARD_H / CARD_W));
-    const pos = this.stage.viewPoint(portrait ? 0 : -0.36, portrait ? 0.38 : 0.03, dist);
+    let h = portrait ? vh * 0.46 : vh * 0.6;
+    h = Math.min(h, (vw * (portrait ? 0.7 : 0.42)) * (CARD_H / CARD_W));
+    const pos = this.stage.viewPoint(portrait ? 0 : -0.36, portrait ? 0.1 : 0.03, REVEAL_DIST);
     return { pos, scale: h / CARD_H, quat: this.stage.camera.quaternion.clone() };
+  }
+
+  /**
+   * Phones: once the result panel is up, the card glides into the space between the HUD and the
+   * panel, shrinking if it has to, and takes its gift, glow, rays and magic circle along.
+   */
+  private async fitAbove(card: CardMesh, panelTop: number) {
+    const H = window.innerHeight;
+    const top = 88; // clear of the HUD, with room for the gift over the card's corner
+    const room = panelTop - 12 - top;
+    if (room < 60) return;
+    const vh = this.stage.viewHeight(REVEAL_DIST);
+    const s0 = card.group.scale.x;
+    const hPx = Math.min((s0 * CARD_H / vh) * H, room);
+    const s1 = ((hPx / H) * vh) / CARD_H;
+    const p0 = card.group.position.clone();
+    const p1 = this.stage.viewPoint(0, 1 - (2 * (top + room / 2)) / H, REVEAL_DIST);
+    const follow = [this.rays, this.magic].map((o) => ({ o, pos: o.position.clone(), scale: o.scale.x }));
+    const giftScale = this.gift.scale.x;
+    const glowScale = this.giftGlow.scale.x;
+    const d = new THREE.Vector3();
+    const at = new THREE.Vector3();
+    await clock.tween(0.65, (k) => {
+      card.group.position.lerpVectors(p0, p1, k);
+      const r = lerp(s0, s1, k) / s0;
+      card.group.scale.setScalar(s0 * r);
+      d.subVectors(card.group.position, p0);
+      for (const f of follow) {
+        f.o.position.copy(f.pos).add(d);
+        f.o.scale.setScalar(f.scale * r);
+      }
+      card.group.updateMatrixWorld();
+      card.group.localToWorld(at.copy(GIFT_AT));
+      this.gift.position.copy(at);
+      this.giftGlow.position.copy(at);
+      this.gift.scale.setScalar(giftScale * r);
+      this.giftGlow.scale.setScalar(glowScale * r);
+    }, ease.inOutCubic);
   }
 
   async pickCard(card: CardMesh) {
@@ -354,6 +432,8 @@ export class Game {
     this.audio.sealBreak(0, 0);
     await clock.tween(0.55, (k) => card.seals.forEach((m, i) => m.scale.setScalar(Math.max(0.01, ease.outBack(Math.min(1, k * 1.3 - i * 0.15))))), ease.linear);
     this.phase = 'seals';
+    this.sealing = true;
+    this.pendingTaps = 0;
     this.heartbeatRate = 1;
     this.heartbeatT = 0;
     s.witch.setMood('tense');
@@ -409,6 +489,8 @@ export class Game {
       }
     }
     this.phase = 'busy';
+    this.sealing = false;
+    this.pendingTaps = 0;
     spin();
     await facePromise;
 
@@ -482,10 +564,15 @@ export class Game {
     }
     this.ui.refreshCounters();
     this.ui.hush();
-    // she reads the card aloud right after her exclamation, and the text types along with her
+    // she reads the card aloud right after her exclamation, and the text lights up along with her;
+    // on a slow connection the reading may still be loading: give it a moment rather than read it silently
+    if (this.voice.has(r.card.message) && !this.voice.ready(r.card.message)) await this.voice.whenReady(r.card.message, 2);
     const reading = this.voice.play(r.card.message, true);
     if (reading) s.witch.talk(reading.delay + reading.dur, () => this.voice.level);
-    await this.ui.showResult(r, turnsAfter, reading);
+    const chosen = this.ui.showResult(r, turnsAfter, reading);
+    const panelTop = this.ui.resultTop();
+    if (panelTop !== null) void this.fitAbove(card, panelTop);
+    await chosen;
     this.voice.stop();
     s.witch.hush();
     await this.clearReveal(card);
@@ -494,9 +581,17 @@ export class Game {
 
   /**
    * Speech bubble + her voice, her mouth following it. Lines without a recording (e.g. a server
-   * error message) type out silently with a made-up mouth rhythm.
+   * error message) type out silently with a made-up mouth rhythm. A recorded line still loading
+   * (slow connection) is worth a short wait rather than going silent.
    */
-  private say(text: string, hold?: number) {
+  private say(text: string, hold?: number): Promise<void> {
+    if (this.voice.has(text) && !this.voice.ready(text)) {
+      return this.voice.whenReady(text, 0.8).then(() => this.sayNow(text, hold));
+    }
+    return this.sayNow(text, hold);
+  }
+
+  private sayNow(text: string, hold?: number): Promise<void> {
     // let her finish a line that is nearly done instead of cutting its last word
     const v = this.voice.play(text, this.voice.remaining() < 0.9);
     if (v) {
@@ -571,13 +666,12 @@ export class Game {
     g.material.needsUpdate = true;
     g.material.opacity = 1;
     const local0 = new THREE.Vector3(0, 0.02, -0.02);
-    const local1 = new THREE.Vector3(CARD_W * 0.36, CARD_H * 0.38, 0.06);
     const size = CARD_W * 0.48 * scale;
     g.visible = this.giftGlow.visible = true;
     this.audio.gift();
     const wp = new THREE.Vector3();
     await clock.tween(0.9, (k) => {
-      wp.lerpVectors(local0, local1, k);
+      wp.lerpVectors(local0, GIFT_AT, k);
       wp.y += Math.sin(k * Math.PI) * CARD_H * 0.25;
       card.group.localToWorld(wp);
       g.position.copy(wp);
@@ -632,13 +726,14 @@ export class Game {
     w.lookAt('down');
     if (this.state.turns > 0) {
       w.setMood('focus');
-      void this.say(pick(LINES.shuffle), 2);
+      // a quicker shuffle between draws; she only sometimes says so
+      if (Math.random() < 0.35) void this.say(pick(LINES.shuffle), 1.6);
       this.stage.witch.castTarget = 1;
-      await this.deck.shuffle(this.stage.witch.handsWorld());
+      await this.deck.shuffle(this.stage.witch.handsWorld(), true);
       this.stage.witch.castTarget = 0;
     } else {
       // keep the fan, but out of reach
-      await this.deck.shuffle(this.stage.witch.handsWorld());
+      await this.deck.shuffle(this.stage.witch.handsWorld(), true);
     }
     this.enterIdle();
   }

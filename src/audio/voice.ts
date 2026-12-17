@@ -4,7 +4,8 @@
 import type { AudioEngine } from './audio';
 import { clock } from '../core/time';
 
-interface Entry { id: string; d: number }
+/** `h`: hash of the recording, so a re-recorded line never comes out of a browser cache (older packs: length `d`). */
+interface Entry { id: string; d: number; h?: string }
 interface Clip { buf: AudioBuffer; env: Float32Array }
 interface Playing { src: AudioBufferSourceNode; clip: Clip; t0Ctx: number; t0Clock: number }
 
@@ -56,8 +57,8 @@ export class Voice {
     try {
       const r = await fetch(`${BASE}manifest.json`, { cache: 'no-cache' });
       if (!r.ok) return;
-      const m = (await r.json()) as Record<string, { d: number; t: string }>;
-      for (const [id, e] of Object.entries(m)) if (e && e.t) this.byText.set(e.t, { id, d: e.d });
+      const m = (await r.json()) as Record<string, { d: number; t: string; h?: string }>;
+      for (const [id, e] of Object.entries(m)) if (e && e.t) this.byText.set(e.t, { id, d: e.d, h: e.h });
     } catch {
       /* no voice pack: the witch talks silently */
     }
@@ -69,7 +70,7 @@ export class Voice {
       const e = this.byText.get(t);
       if (!e) continue;
       if (!this.raw.has(e.id)) {
-        this.raw.set(e.id, fetch(`${BASE}${e.id}.mp3?v=${e.d}`).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null));
+        this.raw.set(e.id, fetch(`${BASE}${e.id}.mp3?v=${e.h ?? e.d}`).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null));
       }
       if (this.audio.ctx) void this.decode(e.id);
     }
@@ -95,6 +96,17 @@ export class Voice {
       this.decoding.set(id, p);
     }
     return p;
+  }
+
+  /** Has this exact text been recorded? */
+  has(text: string) {
+    return this.byText.has(text);
+  }
+
+  /** Is its recording downloaded and decoded, so play() will sound right away? */
+  ready(text: string) {
+    const e = this.byText.get(text);
+    return !!e && this.clips.has(e.id);
   }
 
   /** Wait (up to `timeout` s) for a line to be playable; false if it has no recording. */

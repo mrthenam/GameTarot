@@ -431,6 +431,13 @@ export class Stage {
     return 2 * dist * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
   }
 
+  /** Render resolution (device pixels per CSS pixel); main.ts lowers it on slow devices. */
+  setPixelRatio(pr: number) {
+    this.renderer.setPixelRatio(pr);
+    this.composer.setPixelRatio(pr);
+    this.resize();
+  }
+
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
     this.aspect = w / h;

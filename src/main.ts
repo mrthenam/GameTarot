@@ -92,10 +92,20 @@ async function boot() {
     tick(1 / 30);
   } else {
     let last = performance.now();
+    // Weaker phones: when frames keep running long, render fewer pixels so the game stays smooth.
+    let frameAvg = 1 / 60;
+    let checkIn = 3;
     stage.renderer.setAnimationLoop((now) => {
-      const dt = Math.min(0.05, (now - last) / 1000);
+      const raw = (now - last) / 1000;
+      const dt = Math.min(0.05, raw);
       last = now;
       tick(dt);
+      if (raw < 0.25) frameAvg += (raw - frameAvg) * 0.05; // a tab coming back from the background doesn't count
+      if ((checkIn -= dt) <= 0) {
+        checkIn = 2;
+        const pr = stage.renderer.getPixelRatio();
+        if (frameAvg > 1 / 40 && pr > 1) stage.setPixelRatio(Math.max(1, pr - 0.25));
+      }
     });
   }
   // Handles for the capture scripts only: in a release build they would let a script play the game.
@@ -109,9 +119,13 @@ async function boot() {
     for (let i = 0; i < 22; i++) void frontTexture(i);
   }, 1500);
   window.__ready = true;
+  const loader = document.getElementById('boot');
+  loader?.classList.add('done');
+  window.setTimeout(() => loader?.remove(), 700);
 }
 
 boot().catch((e) => {
   console.error(e);
+  document.getElementById('boot')?.remove();
   document.body.insertAdjacentHTML('beforeend', `<pre style="color:#fff;position:fixed;inset:20px;white-space:pre-wrap">${String(e?.stack || e)}</pre>`);
 });
