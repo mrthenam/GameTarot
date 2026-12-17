@@ -1,12 +1,14 @@
 // Production server: the built game (dist/) plus the prize API on one port.
 //   npm run build && npm start        → http://localhost:8787 (game) and /admin.html (admin)
 // Env: PORT (default 8787), ADMIN_PASSWORD (optional; otherwise one is generated on first run),
-// DATA_DIR (where tarot.db lives; defaults to the Railway volume if attached, else server/data).
+// DATA_DIR (where tarot.db lives; defaults to the Railway volume if attached, else server/data),
+// BOT_GUARD=off to let bots in (see botguard.mjs), TRUST_PROXY=1 behind a proxy other than Railway.
 import { createServer } from 'node:http';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApi } from './api.mjs';
+import { createBotGuard } from './botguard.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const DIST = path.resolve(ROOT, '..', 'dist');
@@ -15,6 +17,7 @@ const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg',
   '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ico': 'image/x-icon', '.mp3': 'audio/mpeg',
+  '.txt': 'text/plain; charset=utf-8',
 };
 
 if (!existsSync(path.join(DIST, 'index.html'))) {
@@ -23,8 +26,10 @@ if (!existsSync(path.join(DIST, 'index.html'))) {
 }
 
 const api = createApi();
+const guard = createBotGuard({ enabled: process.env.BOT_GUARD !== 'off', key: api.guardKey });
 
-createServer((req, res) => {
+createServer(async (req, res) => {
+  if (await guard(req, res)) return;
   const url = new URL(req.url ?? '/', 'http://x');
   if (url.pathname.includes('/api/')) return void api(req, res);
   let rel = decodeURIComponent(url.pathname);
@@ -43,4 +48,5 @@ createServer((req, res) => {
   createReadStream(file).pipe(res);
 }).listen(PORT, () => {
   console.log(`Tarot Ánh Trăng: http://localhost:${PORT}  ·  admin: http://localhost:${PORT}/admin.html`);
+  if (process.env.BOT_GUARD === 'off') console.log('Chặn bot: TẮT (BOT_GUARD=off)');
 });

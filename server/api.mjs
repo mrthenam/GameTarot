@@ -463,7 +463,7 @@ export function createApi(opts = {}) {
     log(`[tarot] Không áp dụng được quà từ public/config.json: ${e?.message || e}`);
   }
 
-  return async function handle(req, res) {
+  const handle = async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://x');
     const p = url.pathname.replace(/^.*?\/api\//, '/api/');
     const ip = req.socket.remoteAddress ?? '?';
@@ -537,4 +537,8 @@ export function createApi(opts = {}) {
       return send(res, 500, { error: 'Máy chủ gặp lỗi.' });
     }
   };
+  // The bot guard (botguard.mjs) signs its passes with a key derived from this server's secret,
+  // so passes survive a restart.
+  handle.guardKey = createHmac('sha256', kvGet('secret')).update('bot-guard').digest();
+  return handle;
 }

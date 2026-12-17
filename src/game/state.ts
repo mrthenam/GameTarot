@@ -184,6 +184,8 @@ export class GameState {
         body: JSON.stringify({ player: this.data.player, force: import.meta.env.DEV ? this.forceRarity : undefined }),
       });
       const data = await res.json().catch(() => ({}));
+      // the bot guard's pass ran out or was voided: the page goes back through its check
+      if (res.status === 403 && data.guard) location.reload();
       if (!res.ok) throw new Error(typeof data.error === 'string' ? data.error : `Máy chủ lỗi ${res.status}`);
       r = data as ServerDraw;
     } catch (e) {

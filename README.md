@@ -12,7 +12,7 @@ npm start          # chạy bản phát hành kèm máy chủ quà: http://local
 ```
 
 - Cần Node 22.13 trở lên, vì máy chủ dùng SQLite có sẵn trong Node (`node:sqlite`).
-- `npm start` đọc biến môi trường `PORT` (mặc định 8787) và `ADMIN_PASSWORD` (không bắt buộc).
+- `npm start` đọc biến môi trường `PORT` (mặc định 8787), `ADMIN_PASSWORD` (không bắt buộc) và `BOT_GUARD` (xem [Chặn bot, công cụ và AI](#chặn-bot-công-cụ-và-ai)).
 - Có thể đưa riêng `dist/` lên hosting tĩnh, không chạy máy chủ. Khi đó game tự bốc quà theo `public/config.json` như trước, không có số giải, không có trang admin.
 
 Tham số thử nghiệm, chỉ có tác dụng khi chạy `npm run dev` (bản build sẽ bỏ qua): `?turns=99` để đặt số lượt, `?reset` để xóa dữ liệu đã lưu.
@@ -90,6 +90,30 @@ Các trường cài đặt giống tab *Cài đặt*. Mỗi món trong `prizes[]
 - `rarity`: `common` (Thường) · `rare` (Hiếm) · `epic` (Sử Thi) · `legendary` (Huyền Thoại). Độ hiếm quyết định màu phong ấn khi mở bài và độ hoành tráng của hiệu ứng.
 - `icon`: `star`, `hourglass`, `ticket`, `giftbox`, `tea`, `envelope`, `crown`, `cake`, `crystal`.
 - `voucher: true` sẽ sinh mã quà và lưu vào **Túi quà**. Đặt `extraTurns: 1` để món quà cộng thêm lượt bốc.
+
+## Chặn bot, công cụ và AI
+
+Máy chủ (`server/botguard.mjs`) và game (`src/core/guard.ts`) chặn bot, công cụ và AI (Claude, ChatGPT, Perplexity…) vào xem hay thao tác trên game, theo 3 lớp. Bật sẵn khi chạy `npm start`; tắt khi chạy `npm run dev` để các script quay video (Playwright) vẫn chạy.
+
+| Lớp | Chặn gì | Cách làm |
+|---|---|---|
+| Cửa vào | Bot tìm kiếm và bot AI (GPTBot, ClaudeBot, ChatGPT-User, PerplexityBot, Bytespider, CCBot…), trình duyệt của ứng dụng AI, công cụ (curl, wget, Python, Postman…), trình duyệt headless | Xét User-Agent, header `From`, chữ ký `Signature-Agent` mà AI agent (như ChatGPT agent) gửi kèm. Trả 403 ngay. |
+| Trang thử thách | Công cụ không chạy JavaScript. Playwright, Puppeteer, Selenium và AI điều khiển Chrome qua DevTools Protocol, kể cả khi đã giấu cờ `webdriver` và giả User-Agent | Trình duyệt chưa có vé nhận trang "Đang mở cánh cửa…": trang dò dấu hiệu tự động hóa và giải một bài proof-of-work (khoảng 0,1 giây). Qua thì nhận cookie `tg_pass` (HttpOnly, ký HMAC, gắn với trình duyệt, hạn 12 giờ). Không có vé thì mọi file và API đều trả 403. |
+| Trong game | Click giả bằng JavaScript, click "dịch chuyển" (con trỏ nhảy thẳng vào nút, kiểu AI agent bấm), công cụ gắn vào giữa phiên | Bỏ qua các cú click đó. Sau 3 lần, hoặc khi phát hiện DevTools Protocol, game khóa phiên; máy chủ hủy vé và chặn trình duyệt đó 15 phút. Chạm (điện thoại) và bút không bị xét. |
+
+- `robots.txt` cấm mọi bot. Trang có thẻ `noindex, noai, noimageai` và header `X-Robots-Tag`.
+- Bản phát hành không còn `window.__game` hay `window.__voice` (chỉ có trong dev cho script quay video), nên script không gọi thẳng được hàm của game.
+- Biến môi trường: `BOT_GUARD=off` để tắt; `BOT_GUARD=on npm run dev` để thử trong dev; `TRUST_PROXY=1` khi chạy sau một proxy khác Railway, để máy chủ đọc đúng IP khách.
+- Log máy chủ ghi `[guard] chặn <lý do>` khi chặn ở cửa hoặc ở trang thử thách, và `[guard] khóa phiên` khi game khóa một phiên.
+
+**Đã thử:** curl, wget, Python, GPTBot, ClaudeBot, Googlebot, HeadlessChrome và chữ ký ChatGPT agent đều bị chặn ở cửa. Trình duyệt tích hợp của Claude cũng bị chặn ở cửa. Playwright trên Chrome thật, kể cả khi đã giấu dấu vết, bị trang thử thách chặn. Bot có sẵn vé: bị khóa khi gắn DevTools Protocol, khi click giả và khi click "dịch chuyển"; rê chuột từng bước như người thì vẫn chơi được. Chrome thường, iPhone Safari, Zalo trên Android và máy CUBOT (có chữ "BOT" trong tên) đều qua.
+
+**Giới hạn:**
+- Không chặn được 100%. Người cố tình viết bot riêng cho trang này (giả tín hiệu, tự giải proof-of-work, rê chuột giả như người) vẫn có thể vượt qua. Ba lớp trên chặn các bot, công cụ và AI agent phổ biến.
+- AI điều khiển bằng thao tác chạm giả lập trên điện thoại khó phát hiện hơn, vì luật "click dịch chuyển" chỉ xét chuột.
+- Người chơi mở DevTools sẽ bị khóa phiên, vì DevTools dùng cùng giao thức với AI agent.
+- Google, Facebook và Zalo không đọc được trang: game không lên kết quả tìm kiếm, link chia sẻ có thể không có ảnh xem trước.
+- Muốn chặn mạnh hơn (theo dải IP của trung tâm dữ liệu, chấm điểm hành vi trên lượng truy cập lớn), có thể đặt trang sau Cloudflare (Bot Fight Mode hoặc Turnstile).
 
 ## Đã làm
 

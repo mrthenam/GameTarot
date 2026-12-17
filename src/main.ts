@@ -7,6 +7,7 @@ import '@fontsource/be-vietnam-pro/600.css';
 import '@fontsource/be-vietnam-pro/700.css';
 import './style.css';
 import { clock } from './core/time';
+import { guardEnabled, installGuard } from './core/guard';
 import { loadConfig } from './game/config';
 import { GameState } from './game/state';
 import { Stage } from './scene/stage';
@@ -31,9 +32,9 @@ declare global {
 
 async function boot() {
   const params = new URLSearchParams(location.search);
-  const capture = params.has('capture');
+  const capture = import.meta.env.DEV && params.has('capture');
   const canvas = document.getElementById('c') as HTMLCanvasElement;
-  const cfg = await loadConfig();
+  const [cfg, guarded] = await Promise.all([loadConfig(), guardEnabled()]);
   document.title = cfg.gameTitle;
   const state = new GameState(cfg);
   await Promise.all([
@@ -50,6 +51,13 @@ async function boot() {
   const deck = new Deck(stage, audio);
   const ui = new UI(document.getElementById('ui')!, cfg, state, audio);
   const game = new Game(stage, deck, ui, audio, voice, state, cfg);
+  if (guarded) {
+    installGuard(() => {
+      stage.renderer.setAnimationLoop(null);
+      voice.stop();
+      audio.setMuted(true);
+    });
+  }
   game.bindInput(canvas);
   ui.setIntroTurns(state.turns);
   ui.onEnter(() => void game.enter());
@@ -90,8 +98,11 @@ async function boot() {
       tick(dt);
     });
   }
-  window.__game = game;
-  window.__voice = voice;
+  // Handles for the capture scripts only: in a release build they would let a script play the game.
+  if (import.meta.env.DEV) {
+    window.__game = game;
+    window.__voice = voice;
+  }
 
   // Warm the card faces in the background so reveals never wait.
   window.setTimeout(() => {

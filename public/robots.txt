@@ -1,0 +1,4 @@
+# Tarot Ánh Trăng: không mở cho bot, công cụ thu thập dữ liệu hay AI (GPTBot, ClaudeBot,
+# PerplexityBot, Google-Extended, CCBot, ...). Máy chủ chặn cả những bot không đọc file này.
+User-agent: *
+Disallow: /
