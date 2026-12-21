@@ -8,7 +8,7 @@ import '@fontsource/be-vietnam-pro/700.css';
 import './style.css';
 import { clock } from './core/time';
 import { guardEnabled, installGuard } from './core/guard';
-import { loadConfig } from './game/config';
+import { loadConfig, NoServerError } from './game/config';
 import { GameState } from './game/state';
 import { Stage } from './scene/stage';
 import { Deck } from './scene/deck';
@@ -126,6 +126,14 @@ async function boot() {
 
 boot().catch((e) => {
   console.error(e);
-  document.getElementById('boot')?.remove();
+  const loader = document.getElementById('boot');
+  if (e instanceof NoServerError && loader) {
+    loader.innerHTML = `<div class="boot-moon">☾</div>
+      <div class="boot-text boot-down">Chưa kết nối được kho quà.<br>Bạn kiểm tra mạng rồi thử lại nhé, lượt bốc vẫn còn nguyên.</div>
+      <button class="btn primary" type="button">Thử lại</button>`;
+    loader.querySelector('button')!.addEventListener('click', () => location.reload());
+    return;
+  }
+  loader?.remove();
   document.body.insertAdjacentHTML('beforeend', `<pre style="color:#fff;position:fixed;inset:20px;white-space:pre-wrap">${String(e?.stack || e)}</pre>`);
 });

@@ -200,6 +200,15 @@ export function createBotGuard(opts = {}) {
       if (p.endsWith('/__guard/status')) return send(res, 200, { enabled });
       if (!enabled || p === '/robots.txt') return false;
 
+      // The host's own health check reaches the server directly, so it has no X-Forwarded-For; every
+      // visitor comes through the proxy and has one. It gets a bare "ok", never the game.
+      if (process.env.TRUST_PROXY === '1' && !req.headers['x-forwarded-for'] && p === '/' && (req.method === 'GET' || req.method === 'HEAD')) {
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-store');
+        res.end('ok\n');
+        return true;
+      }
       const bad = badRequest(req);
       if (bad) {
         note(`chặn ${bad}`, req);

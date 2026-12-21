@@ -13,7 +13,7 @@ npm start          # chạy bản phát hành kèm máy chủ quà: http://local
 
 - Cần Node 22.13 trở lên, vì máy chủ dùng SQLite có sẵn trong Node (`node:sqlite`).
 - `npm start` đọc biến môi trường `PORT` (mặc định 8787), `ADMIN_PASSWORD` (không bắt buộc) và `BOT_GUARD` (xem [Chặn bot, công cụ và AI](#chặn-bot-công-cụ-và-ai)).
-- Có thể đưa riêng `dist/` lên hosting tĩnh, không chạy máy chủ. Khi đó game tự bốc quà theo `public/config.json` như trước, không có số giải, không có trang admin.
+- Có thể đưa riêng `dist/` lên hosting tĩnh, không chạy máy chủ: thêm `"offline": true` vào `public/config.json` rồi build lại. Khi đó game tự bốc quà theo `public/config.json`, không có số giải, không có trang admin, và mã quà không được lưu ở đâu. Không bật cờ này thì mất máy chủ, game báo lỗi và cho thử lại chứ không phát quà.
 
 Tham số thử nghiệm, chỉ có tác dụng khi chạy `npm run dev` (bản build sẽ bỏ qua): `?turns=99` để đặt số lượt, `?reset` để xóa dữ liệu đã lưu.
 

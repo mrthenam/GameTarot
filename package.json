@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "preview": "vite preview",
+    "preview": "node server/index.mjs",
     "start": "node server/index.mjs",
     "voice": "node scripts/voice_lines.mjs && python scripts/voice_gen.py"
   },

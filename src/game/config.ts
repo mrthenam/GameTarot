@@ -1,5 +1,6 @@
 // Shop configuration. With the prize server running (server/api.mjs) it comes from /api/config and
-// prizes are drawn on the server; otherwise public/config.json is read and prizes are drawn locally.
+// prizes are drawn on the server. Prizes are drawn on the device only when public/config.json says
+// "offline": true (static hosting): codes made there are in nobody's records.
 
 export type Rarity = 'common' | 'rare' | 'epic' | 'legendary';
 
@@ -93,20 +94,34 @@ async function getJson(url: string): Promise<Record<string, unknown> | null> {
   }
 }
 
+/** The prize server did not answer, and this build may not hand out prizes without it. */
+export class NoServerError extends Error {}
+
 export async function loadConfig(): Promise<GameConfig> {
   const base = import.meta.env.BASE_URL;
   let server = false;
   let raw: Record<string, unknown> = {};
   let prizes: Prize[] = [];
-  const api = await getJson(`${base}api/config`);
-  if (api && Array.isArray(api.prizes) && api.settings) {
+  const askServer = async () => {
+    const api = await getJson(`${base}api/config`);
+    return api && Array.isArray(api.prizes) && api.settings ? api : null;
+  };
+  let api = await askServer();
+  const file = api ? null : await getJson(`${base}config.json`);
+  const offline = file?.offline === true;
+  // a weak connection often recovers within seconds
+  for (const wait of [800, 2000]) {
+    if (api || offline) break;
+    await new Promise((r) => setTimeout(r, wait));
+    api = await askServer();
+  }
+  if (!api && !offline) throw new NoServerError('prize server unreachable');
+  if (api) {
     server = true;
     raw = api.settings as Record<string, unknown>;
     prizes = (api.prizes as Record<string, unknown>[]).map((p, i) => toPrize(p, i, 1));
   } else {
-    const file = await getJson(`${base}config.json`);
-    if (file) raw = file;
-    else console.warn('config.json could not be read, using defaults');
+    raw = file!;
     if (Array.isArray(raw.prizes)) {
       prizes = (raw.prizes as Record<string, unknown>[]).map((p, i) => toPrize(p, i)).filter((p) => p.weight > 0);
     }
