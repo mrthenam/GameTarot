@@ -4,6 +4,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { createHmac, randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -461,6 +462,28 @@ export function createApi(opts = {}) {
   } catch (e) {
     // a bad config must not take the server down: keep the current prizes and say why
     log(`[tarot] Không áp dụng được quà từ public/config.json: ${e?.message || e}`);
+  }
+
+  // Moving hosts: SEED_DATA (from scripts/export_seed.mjs) carries the old server's draws, players and
+  // won counts. It is applied once, and only while this server has no draws of its own.
+  if (process.env.SEED_DATA && !kvGet('seeded')) {
+    try {
+      if (db.prepare('SELECT COUNT(*) AS n FROM draws').get().n) throw new Error('máy chủ này đã có lượt bốc');
+      const seed = JSON.parse(gunzipSync(Buffer.from(process.env.SEED_DATA, 'base64')).toString('utf8'));
+      tx(() => {
+        const addDraw = db.prepare(`INSERT INTO draws (id, at, day, player, prize_id, prize_name, rarity, code, expires, redeemed_at, pity, test)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+        for (const d of seed.draws) addDraw.run(d.id, d.at, d.day, d.player, d.prize_id, d.prize_name, d.rarity, d.code, d.expires, d.redeemed_at, d.pity, d.test);
+        const addPlayer = db.prepare('INSERT INTO players (id, streak, draws, last) VALUES (?, ?, ?, ?)');
+        for (const p of seed.players) addPlayer.run(p.id, p.streak, p.draws, p.last);
+        const setWon = db.prepare('UPDATE prizes SET won = ? WHERE id = ?');
+        for (const [id, won] of Object.entries(seed.won)) setWon.run(won, id);
+        kvSet('seeded', new Date().toISOString());
+      });
+      log(`[tarot] Đã nhập dữ liệu cũ: ${seed.draws.length} lượt bốc, ${seed.players.length} người chơi`);
+    } catch (e) {
+      log(`[tarot] Không nhập được dữ liệu cũ: ${e?.message || e}`);
+    }
   }
 
   const handle = async (req, res) => {
