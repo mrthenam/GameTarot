@@ -12,7 +12,7 @@ npm start          # chạy bản phát hành kèm máy chủ quà: http://local
 ```
 
 - Cần Node 22.13 trở lên, vì máy chủ dùng SQLite có sẵn trong Node (`node:sqlite`).
-- `npm start` đọc biến môi trường `PORT` (mặc định 8787), `ADMIN_PASSWORD` (không bắt buộc) và `BOT_GUARD` (xem [Chặn bot, công cụ và AI](#chặn-bot-công-cụ-và-ai)).
+- `npm start` đọc biến môi trường `PORT` (mặc định 8787), `ADMIN_USER` và `ADMIN_PASSWORD` (không bắt buộc) và `BOT_GUARD` (xem [Chặn bot, công cụ và AI](#chặn-bot-công-cụ-và-ai)).
 - Có thể đưa riêng `dist/` lên hosting tĩnh, không chạy máy chủ: thêm `"offline": true` vào `public/config.json` rồi build lại. Khi đó game tự bốc quà theo `public/config.json`, không có số giải, không có trang admin, và mã quà không được lưu ở đâu. Không bật cờ này thì mất máy chủ, game báo lỗi và cho thử lại chứ không phát quà.
 
 Tham số thử nghiệm, chỉ có tác dụng khi chạy `npm run dev` (bản build sẽ bỏ qua): `?turns=99` để đặt số lượt, `?reset` để xóa dữ liệu đã lưu.
@@ -31,7 +31,9 @@ Câu nào đã đổi chữ mà chưa thu lại thì game vẫn hiện chữ, mi
 ## Quà, số giải và tỉ lệ trúng: trang admin
 
 Mở `/admin.html`.
-- **Mật khẩu:** lần chạy đầu tiên, máy chủ tự tạo mật khẩu, in ra console và lưu ở `server/data/admin-password.txt`. Đổi được trong tab *Cài đặt*. Nếu đặt biến `ADMIN_PASSWORD` thì dùng mật khẩu đó.
+- **Đăng nhập:** bằng tài khoản và mật khẩu. Lần chạy đầu tiên, máy chủ tạo tài khoản `admin` với mật khẩu ngẫu nhiên, in ra console và lưu ở `server/data/admin-password.txt`. Đổi tên tài khoản và mật khẩu trong *Cài đặt* (mật khẩu mới ít nhất 8 ký tự); đổi xong thì các máy khác bị đăng xuất.
+- **Đặt trước, hoặc quên mật khẩu:** đặt biến môi trường `ADMIN_USER` và `ADMIN_PASSWORD` rồi khởi động lại máy chủ. Mỗi giá trị mới được áp dụng đúng một lần, sau đó vẫn đổi được trong *Cài đặt*.
+- **Phiên đăng nhập:** 12 giờ, hoặc 30 ngày nếu chọn *Ghi nhớ trên máy này*. Sai 8 lần trong 5 phút thì địa chỉ đó phải chờ; cả máy chủ chỉ nhận 60 lần sai mỗi 5 phút.
 - **Dữ liệu:** nằm trong `server/data/tarot.db` (SQLite, không đưa vào git); trên Railway nằm trong volume `/data`. Lần đầu chạy, máy chủ chép quà và cài đặt từ `public/config.json`; từ đó sửa quà trên trang admin.
 - **Bộ quà theo kế hoạch (`prizePlan`):** khi `public/config.json` có giá trị `prizePlan` mới (khác lần trước), máy chủ thay toàn bộ danh sách quà bằng danh sách trong file và áp dụng `pityEvery` của file, đúng một lần lúc khởi động. Số đã trúng được giữ theo mã món. Đây là cách đưa một bảng phân bổ quà mới lên mọi máy chủ khi deploy. Sau đó, chỉnh sửa trên trang admin được giữ cho đến khi đổi `prizePlan` lần nữa.
 - **Đổi tên game theo kế hoạch (`brandPlan`):** tương tự, một giá trị `brandPlan` mới sẽ áp dụng `gameTitle`, `shopName`, `subtitle` của file đúng một lần. Hiện tại là "Tarot Ánh Trăng", tên quán "Thịnh Thế Vinh Hoa". Muốn đổi tiếp thì sửa trong admin, mục **Cài đặt**.
@@ -43,7 +45,7 @@ Trang admin có thanh menu bên trái, thanh tìm nhanh mã quà ở trên, ch�
 | Tổng quan | Số lượt bốc hôm nay (so với cùng giờ hôm qua), mã quà phát ra, tỉ lệ đổi quà, số người chơi. Biểu đồ lượt bốc 14 ngày (xem được dạng bảng), quà đã trúng theo món, kho quà còn lại kèm cảnh báo *Sắp hết* và *Hết quà*, mã quà mới nhất. Tự làm mới mỗi 30 giây. |
 | Quà & tỉ lệ | Bảng quà với tỉ lệ trúng, số còn lại, số hôm nay, công tắc bật/tắt. Bấm sửa hoặc *Thêm món quà* để mở khung bên phải: tên, mô tả, biểu tượng, độ hiếm, **tỉ lệ trúng (%)**, **tổng số giải**, **tối đa mỗi ngày**, cộng thêm lượt, phát mã, quà dự phòng. Có nút đặt lại "Đã trúng" khi bắt đầu đợt khuyến mại mới. |
 | Mã quà | Lọc *Tất cả / Chưa đổi / Đã đổi / Hết hạn*, tìm theo mã, phân trang. Bấm *Xác nhận đổi* khi giao quà; mã đã đổi hoặc hết hạn sẽ bị từ chối. |
-| Cài đặt | Tên cửa hàng, tên game, lượt bốc mỗi ngày, bảo đảm quà Hiếm sau N lượt, hạn dùng mã, tiền tố mã, lời dặn; đổi mật khẩu. |
+| Cài đặt | Tên cửa hàng, tên game, lượt bốc mỗi ngày, bảo đảm quà Hiếm sau N lượt, hạn dùng mã, tiền tố mã, lời dặn; đổi tài khoản và mật khẩu đăng nhập. |
 
 **Cách máy chủ bốc quà:**
 - Mỗi lượt, mỗi món có đúng xác suất bằng tỉ lệ đặt cho nó. Tổng tỉ lệ các món đang phát không được vượt 100%.
@@ -54,7 +56,7 @@ Trang admin có thanh menu bên trái, thanh tìm nhanh mã quà ở trên, ch�
 
 > **Lưu ý:**
 > - Số lượt mỗi ngày vẫn được đếm trên máy người chơi (`localStorage`), nên người rành kỹ thuật có thể xóa dữ liệu để có lượt mới.
-> - Máy chủ chặn bốc quá nhanh từ một địa chỉ IP (tối đa 300 lượt mỗi 10 phút), và quà không bao giờ phát vượt số giải.
+> - Máy chủ chặn bốc quá nhanh từ một địa chỉ IP (tối đa 300 lượt mỗi 10 phút; sau proxy của nơi đặt máy chủ thì tính theo địa chỉ thật của khách, cần `TRUST_PROXY=1` nếu không phải Railway), và quà không bao giờ phát vượt số giải.
 > - Muốn giới hạn lượt chắc chắn theo từng khách thì cần đăng nhập, ví dụ bằng số điện thoại Zalo, như trong sơ đồ quy trình.
 
 ### Bộ quà hiện tại: `phan-bo-qua-2m-v2`
@@ -231,6 +233,7 @@ Script dùng Chrome thật có GPU, bước thời gian cố định 1/30 s (`?c
 | Phù thủy tư thế chữ T | Ảnh tham chiếu toàn thân để tạo mô hình 3D trên Tripo | — (chưa dùng trong game) | `asset_src/witch3d/witch_tpose_clean.png` | 10¢ |
 | Âm thanh | Nhạc nền và hiệu ứng tổng hợp bằng WebAudio | vòng lặp 8 ô nhịp, 72 BPM | `src/audio/audio.ts` | 0 |
 | Giọng phù thủy (47 câu) | Gemini TTS `gemini-2.5-flash-preview-tts`, giọng Erinome (cô gái trẻ giọng Bắc, nói nhanh): 22 lời đọc lá bài và 25 câu thoại. Lời lấy từ `src/data/tarot.ts` và `src/data/lines.ts` | MP3 mono 24 kHz, 48 kbps, tổng 4,3 phút, 1,7 MB; tải khi cần | `public/voice/*.mp3` và `manifest.json` (từ `npm run voice`); các bản thử giọng trong `asset_src/voice/` | ≈ 0,35 $ cho bản đầu (ước tính), ≈ 0,46 $ cho bản giọng Vindemiatrix thu trước đó, dưới 0,2 $ cho bản rút gọn tháng 12/2026 (ước tính) |
+| Ảnh trang đăng nhập quản trị | Chụp từ chính game: phù thủy, quạt bài, cửa sổ trăng | 1200×1296, phủ nửa trái màn hình (dải trên cùng ở điện thoại) | `src/assets/img/admin_login.webp` | 0 |
 | Texture thủ tục | Phong ấn, vòng ma thuật, tia sáng, dấu bốn nguyên tố, con số La Mã, khăn nhung, tường đá | — | `src/scene/textures.ts` | 0 |
 
 **Tổng chi phí tạo tài nguyên: ≈ 3,09 $.**

@@ -3,10 +3,11 @@
 // Data lives in server/data/tarot.db (SQLite, node:sqlite).
 import { DatabaseSync } from 'node:sqlite';
 import { createHmac, randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { clientIp } from './net.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const RARITIES = ['common', 'rare', 'epic', 'legendary'];
@@ -18,6 +19,8 @@ const ICONS = [
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const DAY_MS = 86400000;
 const TOKEN_HOURS = 12;
+const REMEMBER_HOURS = 30 * 24;
+const USERNAME = /^[\w.@-]{3,40}$/;
 
 const DEFAULT_SETTINGS = {
   gameTitle: 'Tarot Ánh Trăng',
@@ -102,11 +105,27 @@ export function createApi(opts = {}) {
   // ---------------------------------------------------------------- first run (prizes: see the end)
   if (!kvGet('secret')) kvSet('secret', randomBytes(32).toString('hex'));
   const pwFile = path.join(dataDir, 'admin-password.txt');
-  if (!process.env.ADMIN_PASSWORD && !kvGet('admin_hash')) {
+  // The admin account. ADMIN_USER / ADMIN_PASSWORD are applied when they are new or have changed (which
+  // is also how a forgotten password is replaced); after that the account is edited in Cài đặt.
+  const envUser = (process.env.ADMIN_USER ?? '').trim();
+  const envPassword = (process.env.ADMIN_PASSWORD ?? '').trim();
+  if (envUser && !USERNAME.test(envUser)) log('[tarot] Bỏ qua ADMIN_USER: tên đăng nhập cần 3–40 ký tự gồm chữ không dấu, số và . _ - @');
+  else if (envUser && envUser !== kvGet('admin_env_user')) {
+    kvSet('admin_user', envUser);
+    kvSet('admin_env_user', envUser);
+  }
+  if (!kvGet('admin_user')) kvSet('admin_user', 'admin');
+  if (envPassword && !checkPassword(envPassword, kvGet('admin_env_hash') ?? '')) {
+    const hash = hashPassword(envPassword);
+    kvSet('admin_hash', hash);
+    kvSet('admin_env_hash', hash);
+    rmSync(pwFile, { force: true });
+  }
+  if (!kvGet('admin_hash')) {
     const pw = Array.from({ length: 10 }, () => CODE_CHARS[randomInt(CODE_CHARS.length)]).join('').toLowerCase();
     kvSet('admin_hash', hashPassword(pw));
     writeFileSync(pwFile, `${pw}\n`);
-    log(`[tarot] Mật khẩu trang admin: ${pw} (đã lưu ở ${pwFile})`);
+    log(`[tarot] Trang admin: tài khoản ${kvGet('admin_user')}, mật khẩu ${pw} (đã lưu ở ${pwFile})`);
   }
 
   /** public/config.json: the shop's starting settings and its prize plan. */
@@ -223,25 +242,24 @@ export function createApi(opts = {}) {
   }
 
   // ---------------------------------------------------------------- admin
-  function makeToken() {
-    const exp = Date.now() + TOKEN_HOURS * 3600000;
-    const sig = createHmac('sha256', kvGet('secret')).update(String(exp)).digest('base64url');
-    return { token: `${exp}.${sig}`, exp };
+  // Signed with the account in it, so changing the name or the password ends every other session.
+  const signToken = (exp) => createHmac('sha256', kvGet('secret')).update(`${exp}|${kvGet('admin_user')}|${kvGet('admin_hash')}`).digest();
+  function makeToken(remember = false) {
+    const exp = Date.now() + (remember ? REMEMBER_HOURS : TOKEN_HOURS) * 3600000;
+    return { token: `${exp}.${signToken(exp).toString('base64url')}`, exp };
   }
   function checkToken(req) {
     const m = /^Bearer (\d+)\.([\w-]+)$/.exec(req.headers.authorization ?? '');
     if (!m || Number(m[1]) < Date.now()) throw new HttpError(401, 'Phiên đăng nhập đã hết hạn.');
-    const want = createHmac('sha256', kvGet('secret')).update(m[1]).digest();
+    const want = signToken(m[1]);
     const got = Buffer.from(m[2], 'base64url');
     if (got.length !== want.length || !timingSafeEqual(got, want)) throw new HttpError(401, 'Phiên đăng nhập không hợp lệ.');
   }
-  function passwordOk(pw) {
-    if (typeof pw !== 'string' || !pw) return false;
-    if (process.env.ADMIN_PASSWORD) {
-      const a = Buffer.from(pw), b = Buffer.from(process.env.ADMIN_PASSWORD);
-      return a.length === b.length && timingSafeEqual(a, b);
-    }
-    return checkPassword(pw, kvGet('admin_hash'));
+  const passwordOk = (pw) => typeof pw === 'string' && pw !== '' && checkPassword(pw, kvGet('admin_hash'));
+  /** Both are always checked and the answer never says which one was wrong. */
+  function loginOk(username, pw) {
+    const name = String(username ?? '').trim().toLowerCase() === kvGet('admin_user').toLowerCase();
+    return passwordOk(pw) && name;
   }
 
   function adminState() {
@@ -258,7 +276,7 @@ export function createApi(opts = {}) {
         redeemed: one('SELECT COUNT(*) AS n FROM draws WHERE test = 0 AND redeemed_at IS NOT NULL'),
         players: one('SELECT COUNT(*) AS n FROM players'),
       },
-      passwordFromEnv: !!process.env.ADMIN_PASSWORD,
+      account: { username: kvGet('admin_user') },
     };
   }
 
@@ -397,13 +415,13 @@ export function createApi(opts = {}) {
 
   // ---------------------------------------------------------------- http
   const hits = new Map();
-  function limit(key, max, windowMs) {
+  function limit(key, max, windowMs, what = 'Thao tác quá nhanh') {
     const now = Date.now();
     const arr = (hits.get(key) ?? []).filter((t) => now - t < windowMs);
-    if (arr.length >= max) throw new HttpError(429, 'Thao tác quá nhanh, vui lòng thử lại sau ít phút.');
+    if (arr.length >= max) throw new HttpError(429, `${what}. Vui lòng thử lại sau ${Math.ceil((arr[0] + windowMs - now) / 60000)} phút.`);
     arr.push(now);
     hits.set(key, arr);
-    if (hits.size > 5000) hits.clear();
+    if (hits.size > 5000) for (const [k, a] of hits) if (now - a[a.length - 1] > 10 * 60000) hits.delete(k);
   }
 
   async function body(req) {
@@ -502,7 +520,7 @@ export function createApi(opts = {}) {
   const handle = async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://x');
     const p = url.pathname.replace(/^.*?\/api\//, '/api/');
-    const ip = req.socket.remoteAddress ?? '?';
+    const ip = clientIp(req);
     try {
       const m = req.method;
       if (m === 'GET' && p === '/api/config') {
@@ -516,10 +534,14 @@ export function createApi(opts = {}) {
         return send(res, 200, draw(player, b.force));
       }
       if (m === 'POST' && p === '/api/admin/login') {
-        limit(`login:${ip}`, 8, 5 * 60000);
         const b = await body(req);
-        if (!passwordOk(b.password)) throw new HttpError(401, 'Sai mật khẩu.');
-        return send(res, 200, makeToken());
+        // per visitor, and in all (an address can be faked); a good login takes its tries back
+        limit(`login:${ip}`, 8, 5 * 60000, 'Bạn đã đăng nhập sai nhiều lần');
+        limit('login', 60, 5 * 60000, 'Có quá nhiều lần đăng nhập sai');
+        if (!loginOk(b.username, b.password)) throw new HttpError(401, 'Tài khoản hoặc mật khẩu không đúng.');
+        hits.delete(`login:${ip}`);
+        hits.get('login')?.pop();
+        return send(res, 200, makeToken(b.remember === true));
       }
       if (p.startsWith('/api/admin/')) {
         checkToken(req);
@@ -556,14 +578,20 @@ export function createApi(opts = {}) {
           db.prepare('UPDATE draws SET redeemed_at = ? WHERE id = ?').run(Date.now(), row.id);
           return send(res, 200, { draw: drawRow(db.prepare('SELECT * FROM draws WHERE id = ?').get(row.id)) });
         }
-        if (m === 'POST' && p === '/api/admin/password') {
-          if (process.env.ADMIN_PASSWORD) throw new HttpError(400, 'Mật khẩu đang đặt bằng biến môi trường ADMIN_PASSWORD.');
+        if (m === 'POST' && p === '/api/admin/account') {
           const b = await body(req);
-          if (!passwordOk(b.current)) throw new HttpError(401, 'Mật khẩu hiện tại không đúng.');
-          if (typeof b.next !== 'string' || b.next.length < 6) throw new HttpError(400, 'Mật khẩu mới cần ít nhất 6 ký tự.');
-          kvSet('admin_hash', hashPassword(b.next));
-          if (existsSync(pwFile)) rmSync(pwFile);
-          return send(res, 200, { ok: true });
+          const username = String(b.username ?? '').trim();
+          const next = typeof b.next === 'string' ? b.next : '';
+          // 400, not 401: a typo here must not end the session
+          if (!passwordOk(b.current)) throw new HttpError(400, 'Mật khẩu hiện tại không đúng.');
+          if (!USERNAME.test(username)) throw new HttpError(400, 'Tên đăng nhập cần 3–40 ký tự, gồm chữ không dấu, số và các dấu . _ - @');
+          if (next && next.length < 8) throw new HttpError(400, 'Mật khẩu mới cần ít nhất 8 ký tự.');
+          tx(() => {
+            kvSet('admin_user', username);
+            if (next) kvSet('admin_hash', hashPassword(next));
+          });
+          if (next) rmSync(pwFile, { force: true });
+          return send(res, 200, { account: { username }, ...makeToken(b.remember === true) });
         }
       }
       throw new HttpError(404, 'Không có đường dẫn này.');

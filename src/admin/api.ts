@@ -34,7 +34,7 @@ export interface AdminState {
   settings: Settings;
   prizes: Prize[];
   stats: { draws: number; drawsToday: number; codes: number; redeemed: number; players: number };
-  passwordFromEnv: boolean;
+  account: { username: string };
 }
 
 export interface Draw {
@@ -72,26 +72,37 @@ export interface Stats {
 const BASE = `${import.meta.env.BASE_URL}api`;
 const TOKEN_KEY = 'tarot-admin-token';
 
-function storage(): Storage | null {
+/** The session lives in this tab, or on this machine when "Ghi nhớ trên máy này" is ticked. */
+function storage(remember: boolean): Storage | null {
   try {
-    return sessionStorage;
+    return remember ? localStorage : sessionStorage;
   } catch {
     return null;
   }
 }
 
-let token: string | null = storage()?.getItem(TOKEN_KEY) ?? null;
+let token: string | null = storage(false)?.getItem(TOKEN_KEY) ?? null;
+let remembered = false;
+if (!token) {
+  token = storage(true)?.getItem(TOKEN_KEY) ?? null;
+  remembered = !!token;
+}
 let onAuthLost: (msg: string) => void = () => {};
 
 export const auth = {
   get token() {
     return token;
   },
-  set(t: string | null) {
+  get remembered() {
+    return remembered;
+  },
+  set(t: string | null, remember = false) {
     token = t;
+    remembered = !!t && remember;
     try {
-      if (t) storage()?.setItem(TOKEN_KEY, t);
-      else storage()?.removeItem(TOKEN_KEY);
+      storage(!remembered)?.removeItem(TOKEN_KEY);
+      if (t) storage(remembered)?.setItem(TOKEN_KEY, t);
+      else storage(remembered)?.removeItem(TOKEN_KEY);
     } catch {
       /* storage blocked: keep it in memory */
     }

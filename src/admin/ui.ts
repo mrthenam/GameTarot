@@ -3,7 +3,7 @@ import {
   createElement, LayoutDashboard, Gift, TicketCheck, Settings, Moon, Sun, Menu, Search, LogOut, ExternalLink, Plus,
   Pencil, Trash2, RotateCcw, Sparkles, Ticket, Users, Percent, ChevronLeft, ChevronRight, X, Check, CircleCheck,
   CircleAlert, TriangleAlert, Eye, EyeOff, KeyRound, Store, Table2, ChartColumn, Package, RefreshCw, Dices, Clock,
-  ShieldCheck, CircleX, Hourglass, Inbox, Lock, ArrowUp, ArrowDown, Minus, type IconNode,
+  ShieldCheck, CircleX, Hourglass, Inbox, Lock, ArrowUp, ArrowDown, Minus, UserRound, type IconNode,
 } from 'lucide';
 import type { Rarity } from './api';
 
@@ -14,7 +14,7 @@ const ICONS = {
   check: Check, ok: CircleCheck, alert: CircleAlert, warn: TriangleAlert, eye: Eye, eyeOff: EyeOff, key: KeyRound,
   store: Store, table: Table2, chart: ChartColumn, package: Package, refresh: RefreshCw, dice: Dices, clock: Clock,
   shield: ShieldCheck, fail: CircleX, hourglass: Hourglass, inbox: Inbox, lock: Lock, up: ArrowUp, down: ArrowDown,
-  minus: Minus,
+  minus: Minus, user: UserRound,
 } satisfies Record<string, IconNode>;
 export type IconName = keyof typeof ICONS;
 

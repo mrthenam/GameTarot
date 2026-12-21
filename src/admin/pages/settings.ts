@@ -1,5 +1,5 @@
-// Cài đặt: shop & play settings, password.
-import { api, type AdminState } from '../api';
+// Cài đặt: shop & play settings, the admin account.
+import { api, auth, type AdminState } from '../api';
 import { esc, icon, toast } from '../ui';
 import type { Ctx } from '../main';
 
@@ -32,21 +32,21 @@ export function renderSettings(view: HTMLElement, ctx: Ctx) {
 
       <div class="stack">
         <section class="card">
-          <div class="card-head"><h2>Đổi mật khẩu</h2></div>
-          ${ctx.state.passwordFromEnv
-            ? `<div class="card-body"><div class="empty" style="padding:12px 0"><div class="kpi-icon tone-info">${icon('lock', 22)}</div><span>Mật khẩu đang được đặt bằng biến môi trường <code>ADMIN_PASSWORD</code> trên máy chủ.</span></div></div>`
-            : `<form id="password" class="card-body" style="display:grid;gap:14px">
-                <div class="field"><label for="p-cur">Mật khẩu hiện tại</label><input class="input" id="p-cur" type="password" name="current" autocomplete="current-password" required></div>
-                <div class="field"><label for="p-new">Mật khẩu mới</label><input class="input" id="p-new" type="password" name="next" autocomplete="new-password" minlength="6" required><span class="hint">Ít nhất 6 ký tự.</span></div>
-                <div class="field"><label for="p-again">Nhập lại mật khẩu mới</label><input class="input" id="p-again" type="password" name="again" autocomplete="new-password" minlength="6" required></div>
-                <button class="btn" type="submit">${icon('key', 16)}Đổi mật khẩu</button>
-              </form>`}
+          <div class="card-head"><h2>Tài khoản đăng nhập</h2></div>
+          <form id="account" class="card-body" style="display:grid;gap:14px">
+            <div class="field"><label for="a-user">Tài khoản</label><input class="input" id="a-user" name="username" value="${esc(ctx.state.account.username)}" autocomplete="username" autocapitalize="none" spellcheck="false" minlength="3" maxlength="40" required></div>
+            <div class="field"><label for="a-new">Mật khẩu mới</label><input class="input" id="a-new" type="password" name="next" autocomplete="new-password" minlength="8"><span class="hint">Ít nhất 8 ký tự. Để trống nếu chỉ đổi tên tài khoản.</span></div>
+            <div class="field"><label for="a-again">Nhập lại mật khẩu mới</label><input class="input" id="a-again" type="password" name="again" autocomplete="new-password"></div>
+            <div class="field"><label for="a-cur">Mật khẩu hiện tại <span class="req">*</span></label><input class="input" id="a-cur" type="password" name="current" autocomplete="current-password" required></div>
+            <button class="btn" type="submit">${icon('key', 16)}Lưu tài khoản</button>
+          </form>
         </section>
         <section class="card">
           <div class="card-head"><h2>Phiên đăng nhập</h2></div>
           <div class="card-body" style="display:grid;gap:10px">
-            <div class="info-line">${icon('clock', 16)}<span>Phiên tự hết hạn sau 12 giờ.</span></div>
+            <div class="info-line">${icon('clock', 16)}<span>Phiên tự hết hạn sau 12 giờ, hoặc 30 ngày nếu chọn ghi nhớ trên máy.</span></div>
             <div class="info-line">${icon('shield', 16)}<span>Đăng nhập sai nhiều lần liên tiếp sẽ bị chặn vài phút.</span></div>
+            <div class="info-line">${icon('logout', 16)}<span>Đổi tài khoản hoặc mật khẩu sẽ đăng xuất các máy khác.</span></div>
           </div>
         </section>
       </div>
@@ -67,15 +67,19 @@ export function renderSettings(view: HTMLElement, ctx: Ctx) {
       toast((ex as Error).message, 'error');
     }
   });
-  view.querySelector('#password')?.addEventListener('submit', async (e) => {
+  view.querySelector('#account')!.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const f = e.target as HTMLFormElement;
-    const fd = new FormData(f);
-    if (fd.get('next') !== fd.get('again')) return toast('Hai lần nhập mật khẩu mới không khớp.', 'error');
+    const fd = new FormData(e.target as HTMLFormElement);
+    const val = (k: string) => String(fd.get(k) ?? '').trim();
+    if (val('next') !== val('again')) return toast('Hai lần nhập mật khẩu mới không khớp.', 'error');
     try {
-      await api('POST', '/admin/password', { current: fd.get('current'), next: fd.get('next') });
-      f.reset();
-      toast('Đã đổi mật khẩu');
+      const r = await api<{ token: string; account: AdminState['account'] }>('POST', '/admin/account', {
+        username: val('username'), current: val('current'), next: val('next'), remember: auth.remembered,
+      });
+      auth.set(r.token, auth.remembered);
+      ctx.setState({ ...ctx.state, account: r.account });
+      toast(val('next') ? 'Đã đổi mật khẩu' : 'Đã lưu tài khoản');
+      ctx.refreshShell();
     } catch (ex) {
       toast((ex as Error).message, 'error');
     }

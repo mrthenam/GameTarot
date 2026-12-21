@@ -1,6 +1,7 @@
 // Production server: the built game (dist/) plus the prize API on one port.
 //   npm run build && npm start        → http://localhost:8787 (game) and /admin.html (admin)
-// Env: PORT (default 8787), ADMIN_PASSWORD (optional; otherwise one is generated on first run),
+// Env: PORT (default 8787), ADMIN_USER and ADMIN_PASSWORD (optional; otherwise "admin" with a password
+// generated on first run; a new value replaces the account's),
 // DATA_DIR (where tarot.db lives; defaults to the Railway volume if attached, else server/data),
 // BOT_GUARD=off to let bots in (see botguard.mjs), TRUST_PROXY=1 behind a proxy other than Railway.
 import { createServer } from 'node:http';

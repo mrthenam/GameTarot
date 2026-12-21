@@ -10,6 +10,7 @@ import { renderOverview } from './pages/overview';
 import { renderPrizes } from './pages/prizes';
 import { renderCodes } from './pages/codes';
 import { renderSettings } from './pages/settings';
+import { renderLogin } from './pages/login';
 
 export interface Ctx {
   state: AdminState;
@@ -27,8 +28,9 @@ const ROUTES: Record<Route, { hash: string; title: string; icon: IconName; group
 
 const app = document.getElementById('app')!;
 const THEME_KEY = 'tarot-admin-theme';
-/** The game's name from settings (Cài đặt → Tên game); the login page reads it from /api/config. */
+/** The game's and the shop's names from settings; the login page reads them from /api/config. */
 let gameTitle = 'Tarot Ánh Trăng';
+let shopName = '';
 let cleanup: (() => void) | null = null;
 let refreshTimer = 0;
 
@@ -37,6 +39,7 @@ const ctx: Ctx = {
   setState(s) {
     ctx.state = s;
     gameTitle = s.settings.gameTitle || gameTitle;
+    shopName = s.settings.shopName;
   },
   refreshShell: () => renderShell(),
 };
@@ -78,54 +81,21 @@ const brand = (sub: string) => `
   </div>`;
 
 // ---------------------------------------------------------------- login
-function renderLogin(err = '') {
+function showLogin(notice = '') {
   clearInterval(refreshTimer);
   cleanup?.();
   cleanup = null;
-  app.innerHTML = `
-    <div class="login">
-      <div class="login-card">
-        ${brand('Trang quản trị')}
-        <h1>Đăng nhập quản trị</h1>
-        <p class="sub">Quản lý quà, tỉ lệ trúng và mã quà của cửa hàng.</p>
-        <form id="login">
-          <div class="field"><label for="pw">Mật khẩu</label>
-            <div class="input-group"><input class="input" id="pw" type="password" name="pw" autocomplete="current-password" required autofocus>
-              <button type="button" class="suffix" id="peek" aria-label="Hiện mật khẩu">${icon('eye', 17)}</button></div></div>
-          ${err ? `<div class="form-error">${icon('alert', 16)}<span>${esc(err)}</span></div>` : ''}
-          <button class="btn primary" type="submit">${icon('lock', 16)}Đăng nhập</button>
-        </form>
-        <p class="login-foot">Nếu chưa đặt biến <code>ADMIN_PASSWORD</code>, máy chủ tự tạo mật khẩu ở lần chạy đầu, in ra log và lưu ở <code>admin-password.txt</code> trong thư mục dữ liệu.</p>
-      </div>
-    </div>`;
-  const pw = app.querySelector<HTMLInputElement>('#pw')!;
-  app.querySelector('#peek')!.addEventListener('click', (e) => {
-    const show = pw.type === 'password';
-    pw.type = show ? 'text' : 'password';
-    const b = e.currentTarget as HTMLButtonElement;
-    b.innerHTML = icon(show ? 'eyeOff' : 'eye', 17);
-    b.setAttribute('aria-label', show ? 'Ẩn mật khẩu' : 'Hiện mật khẩu');
-  });
-  app.querySelector('#login')!.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const btn = app.querySelector<HTMLButtonElement>('#login button[type=submit]')!;
-    btn.disabled = true;
-    try {
-      const r = await api<{ token: string }>('POST', '/admin/login', { password: pw.value.trim() });
-      auth.set(r.token);
-      await boot();
-    } catch (ex) {
-      renderLogin((ex as Error).message);
-    }
-  });
+  renderLogin(app, { gameTitle, shopName }, notice, boot);
 }
-auth.onLost((msg) => renderLogin(msg));
+auth.onLost((msg) => showLogin(msg));
 
 // ---------------------------------------------------------------- shell
 function renderShell() {
   const { route } = parseHash();
   const groups = ['Tổng quan', 'Quản lý', 'Hệ thống'];
   const s = ctx.state.settings;
+  const account = ctx.state.account.username;
+  const initials = esc(account.slice(0, 2).toUpperCase());
   app.innerHTML = `
     <div class="layout" id="layout">
       <aside class="sidebar" aria-label="Điều hướng">
@@ -136,7 +106,7 @@ function renderShell() {
           <div class="side-label">Liên kết</div>
           <a class="side-link" href="./" target="_blank" rel="noopener">${icon('sparkles', 19)}<span>Mở game</span>${icon('external', 14)}</a>
         </nav>
-        <div class="side-foot"><div class="avatar">QT</div><div><b>Quản trị viên</b><small>${esc(s.gameTitle)}</small></div></div>
+        <div class="side-foot"><div class="avatar">${initials}</div><div><b>${esc(account)}</b><small>Quản trị viên</small></div></div>
       </aside>
       <div class="backdrop side" data-act="close-nav"></div>
       <div class="main">
@@ -148,7 +118,7 @@ function renderShell() {
           <div class="top-actions">
             <a class="btn sm hide-sm" href="./" target="_blank" rel="noopener">${icon('external', 15)}Mở game</a>
             <button class="icon-btn" data-act="theme" aria-label="${isDark() ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}" title="Đổi giao diện sáng/tối">${icon(isDark() ? 'sun' : 'moon', 19)}</button>
-            <button class="user-btn" data-act="user" aria-haspopup="menu" aria-expanded="false"><div class="avatar">QT</div><span><b>Quản trị viên</b><small>Toàn quyền</small></span></button>
+            <button class="user-btn" data-act="user" aria-haspopup="menu" aria-expanded="false"><div class="avatar">${initials}</div><span><b>${esc(account)}</b><small>Quản trị viên</small></span></button>
           </div>
         </header>
         <main class="content">
@@ -250,7 +220,7 @@ app.addEventListener('click', (e) => {
     case 'logout':
       closeMenu();
       auth.set(null);
-      renderLogin();
+      showLogin();
       break;
   }
 });
@@ -298,15 +268,15 @@ document.addEventListener('keydown', (e) => {
 
 async function boot() {
   if (!auth.token) {
-    renderLogin();
-    // show the shop's own name on the login page too
+    showLogin();
+    // show the shop's own names on the login page too
     fetch(`${import.meta.env.BASE_URL}api/config`)
       .then((r) => r.json())
       .then((c) => {
-        if (c?.settings?.gameTitle && !auth.token) {
-          gameTitle = c.settings.gameTitle;
-          app.querySelectorAll('.login .brand b').forEach((b) => (b.textContent = gameTitle));
-        }
+        if (!c?.settings?.gameTitle || auth.token) return;
+        ({ gameTitle, shopName } = c.settings);
+        app.querySelectorAll('.login [data-title]').forEach((b) => (b.textContent = gameTitle));
+        app.querySelectorAll('.login [data-shop]').forEach((b) => (b.textContent = shopName || (b.closest('footer') ? gameTitle : '')));
       })
       .catch(() => {});
     return;
@@ -315,7 +285,7 @@ async function boot() {
     ctx.setState(await api<AdminState>('GET', '/admin/state'));
     renderShell();
   } catch (e) {
-    if (auth.token) renderLogin((e as Error).message);
+    if (auth.token) showLogin((e as Error).message);
   }
 }
 

@@ -14,6 +14,7 @@
 //    for a while.
 // robots.txt stays readable by everyone, so well-behaved crawlers learn they are not welcome.
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { clientIp, trustProxy } from './net.mjs';
 
 const COOKIE = 'tg_pass';
 const PASS_MS = 12 * 3600000;
@@ -59,11 +60,9 @@ export function createBotGuard(opts = {}) {
   const enabled = opts.enabled ?? true;
   const key = opts.key ?? randomBytes(32);
   const log = opts.log ?? ((m) => console.log(m));
-  const trustProxy = process.env.TRUST_PROXY === '1' || !!process.env.RAILWAY_ENVIRONMENT;
 
   const mac = (s) => createHmac('sha256', key).update(s).digest('base64url');
   const fingerprint = (req) => mac(`ua:${req.headers['user-agent'] ?? ''}`).slice(0, 16);
-  const ipOf = (req) => (trustProxy && String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim()) || req.socket.remoteAddress || '?';
 
   // In memory: a restart forgets revoked passes and holds, which only lasts minutes anyway.
   const revoked = new Map(); // pass id → until
@@ -84,7 +83,7 @@ export function createBotGuard(opts = {}) {
     return n > max;
   };
   const note = (what, req, detail = '') => {
-    const ip = ipOf(req);
+    const ip = clientIp(req);
     const k = `${what}|${ip}`;
     if ((said.get(k) ?? 0) > Date.now()) return;
     said.set(k, Date.now() + 60000);
@@ -158,7 +157,7 @@ export function createBotGuard(opts = {}) {
   }
 
   async function verify(req, res) {
-    const ip = ipOf(req);
+    const ip = clientIp(req);
     if (tooMany(`verify:${ip}`, 60)) return send(res, 429, { ok: false, reason: 'rate' });
     const b = await body(req);
     const fp = fingerprint(req);
@@ -186,7 +185,7 @@ export function createBotGuard(opts = {}) {
     if (!pass) return send(res, 200, { ok: true });
     const b = (await body(req)) ?? {};
     revoked.set(pass.id, pass.exp);
-    held.set(`${ipOf(req)}|${fingerprint(req)}`, Date.now() + FLAG_MS);
+    held.set(`${clientIp(req)}|${fingerprint(req)}`, Date.now() + FLAG_MS);
     note('khóa phiên', req, `${String(b.reason ?? '?').slice(0, 40)} · ${String(req.headers['user-agent'] ?? '-').slice(0, 70)}`);
     res.setHeader('Set-Cookie', cookie(req, '', 0));
     return send(res, 200, { ok: true });
@@ -226,7 +225,7 @@ export function createBotGuard(opts = {}) {
         return false;
       }
       if (page) {
-        if (tooMany(`challenge:${ipOf(req)}`, 120)) return deny(res, 429, false, 'Quá nhiều yêu cầu, thử lại sau ít phút.');
+        if (tooMany(`challenge:${clientIp(req)}`, 120)) return deny(res, 429, false, 'Quá nhiều yêu cầu, thử lại sau ít phút.');
         return challenge(req, res);
       }
       return deny(res, 403, p.includes('/api/'), 'Phiên truy cập đã hết hạn, hãy tải lại trang.');
