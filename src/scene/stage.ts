@@ -13,7 +13,9 @@ import doorOrmUrl from '../assets/img/door_orm.webp?url';
 import doorRunesUrl from '../assets/img/door_runes.webp?url';
 import { Witch } from './witch';
 import { clothSideTexture, fadeAlphaTexture, flameTexture, floorTexture, mistTexture, seamTexture, shadowTexture, stoneTexture, tableTopTexture } from './textures';
-import { Particles, createMotes } from './fx';
+import { Lightning, Particles, createMotes } from './fx';
+import { loadTexture } from '../core/assets';
+import { clock, ease } from '../core/time';
 
 export const PLAY_CAM = new THREE.Vector3(0, 1.42, 3.0);
 export const PLAY_TARGET = new THREE.Vector3(0, 1.2, 0);
@@ -90,6 +92,13 @@ export class Stage {
   readonly lookTarget = new THREE.Vector3(0, 1.5, DOOR_Z);
   shake = 0;
   roomDim = 0; // 0..1 darken the room around the reveal
+  /** 0..1 the candles go out one after another and the night comes in (big wins only). */
+  blackout = 0;
+  /** Extra candle flame, 0 = normal: they leap up when the light comes back. */
+  flare = 0;
+  private moment: 'play' | 'seals' | 'result' = 'play';
+  readonly bolts = [new Lightning(), new Lightning(), new Lightning()];
+  private key!: THREE.DirectionalLight;
   flicker = 0;
   private mist: { s: THREE.Sprite; base: THREE.Vector3; seed: number; op: number }[] = [];
   /** Darkens the painted floor at the bottom of the backdrop so it meets the 3D floor in shadow. */
@@ -123,10 +132,11 @@ export class Stage {
     const key = new THREE.DirectionalLight(0xc8b4ff, 0.9);
     key.position.set(-1, 3, 2);
     this.scene.add(key);
+    this.key = key;
+    for (const b of this.bolts) this.scene.add(b.mesh);
 
     // Backdrop painting
-    const bt = new THREE.TextureLoader().load(roomUrl);
-    bt.colorSpace = THREE.SRGBColorSpace;
+    const bt = loadTexture(roomUrl, 'room', true, 1);
     this.backdrop = new THREE.Mesh(new THREE.PlaneGeometry(1, 1143 / 2048), new THREE.MeshBasicMaterial({ map: bt }));
     this.backdrop.position.set(0, 1.3, -3.4);
     this.backdrop.renderOrder = -10;
@@ -315,16 +325,10 @@ export class Stage {
    * runes carved and glowing), two torches that really light them, and light leaking through the seam.
    */
   private buildDoor() {
-    const load = (url: string, srgb: boolean) => {
-      const t = new THREE.TextureLoader().load(url);
-      t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-      t.anisotropy = 8;
-      return t;
-    };
-    const tex = load(doorUrl, true);
-    const nrm = load(doorNormalUrl, false);
-    const orm = load(doorOrmUrl, false);
-    const runes = load(doorRunesUrl, true);
+    const tex = loadTexture(doorUrl, 'door');
+    const nrm = loadTexture(doorNormalUrl, 'door', false);
+    const orm = loadTexture(doorOrmUrl, 'door', false);
+    const runes = loadTexture(doorRunesUrl, 'door');
     const H = 3.0, W = H * (848 / 1264), T = 0.09;
     const front = new THREE.MeshStandardMaterial({
       map: tex, color: 0xb4a8c4, normalMap: nrm, normalScale: new THREE.Vector2(1.6, 1.6),
@@ -478,23 +482,69 @@ export class Stage {
     return PLAY_CAM.clone().add(new THREE.Vector3(0, this.aspect < 1 ? 0.12 : 0, 0));
   }
 
+  /**
+   * Where the camera goes for a reveal. On a phone the card would hide the witch, so it moves in and
+   * tips down: her face rises above the card. `result`: she moves to the right of the card, which has
+   * gone up to make room for the panel. Wide screens show her beside the card anyway.
+   */
+  revealView(moment: 'play' | 'seals' | 'result'): { base: THREE.Vector3; target: THREE.Vector3 } {
+    if (this.aspect >= 1 || moment === 'play') return { base: this.playCam(), target: this.playTarget() };
+    const target = new THREE.Vector3(moment === 'seals' ? 0 : -0.42, moment === 'seals' ? 1.08 : 1.02, 0);
+    const base = new THREE.Vector3(0, 1.5, 2.45);
+    // tuned on a tall phone; squatter screens see less height, so step back until her face clears the bubble
+    const back = 0.618 / Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    base.sub(target).multiplyScalar(Math.max(1, Math.min(1.3, back))).add(target);
+    return { base, target };
+  }
+
+  /** Run `fn` as if the camera already stood there (to place things for the end of a move). */
+  fromView<T>(v: { base: THREE.Vector3; target: THREE.Vector3 }, fn: () => T): T {
+    const cam = this.camera;
+    const p = cam.position.clone(), q = cam.quaternion.clone();
+    cam.position.copy(v.base);
+    cam.lookAt(v.target);
+    cam.updateMatrixWorld();
+    const out = fn();
+    cam.position.copy(p);
+    cam.quaternion.copy(q);
+    cam.updateMatrixWorld();
+    return out;
+  }
+
+  /** Glide to a view (see revealView). */
+  moveTo(moment: 'play' | 'seals' | 'result', dur: number): Promise<void> {
+    this.moment = moment;
+    const v = this.revealView(moment);
+    const b = this.camBase.clone(), t = this.lookTarget.clone();
+    if (b.distanceTo(v.base) + t.distanceTo(v.target) < 1e-4) return Promise.resolve();
+    return clock.tween(dur, (k) => {
+      this.camBase.lerpVectors(b, v.base, k);
+      this.lookTarget.lerpVectors(t, v.target, k);
+    }, ease.inOutCubic);
+  }
+
   /** Re-aim after a resize/rotation once the player is in the room. */
   settleCamera() {
-    this.camBase.copy(this.playCam());
-    this.lookTarget.copy(this.playTarget());
+    const v = this.revealView(this.moment);
+    this.camBase.copy(v.base);
+    this.lookTarget.copy(v.target);
   }
 
   update(dt: number, time: number) {
     // Candle flicker
     let fl = 0;
-    for (const c of this.candles) {
+    const lit = 1 - this.blackout;
+    this.candles.forEach((c, i) => {
       const n = Math.sin(time * 9.1 + c.seed) * 0.5 + Math.sin(time * 15.3 + c.seed * 2) * 0.3 + Math.sin(time * 3.7 + c.seed) * 0.2;
-      c.flame.scale.set((0.05 + n * 0.004) * c.s, (0.1 + n * 0.012) * c.s, 1);
+      // each candle has its own moment to die as the blackout spreads
+      const on = this.blackout > 0 ? Math.max(0, Math.min(1, (1 - this.blackout) * 3.2 - (i % 6) * 0.38)) : 1;
+      const f = c.s * on * (1 + this.flare * 0.9);
+      c.flame.scale.set((0.05 + n * 0.004) * f, (0.1 + n * 0.012) * f * (1 + this.flare * 0.5), 1);
       if (c.base) {
-        c.light.intensity = c.base * (1 + n * 0.18) * (1 - this.roomDim * 0.5);
+        c.light.intensity = c.base * (1 + n * 0.18) * (1 - this.roomDim * 0.5) * on * (1 + this.flare * 1.8);
         fl += n;
       }
-    }
+    });
     this.flicker = fl / 2;
     // torches, glowing runes and the light in the seam only matter while the door is there
     const atDoor = this.door.visible;
@@ -507,19 +557,22 @@ export class Stage {
       const op = this.doorOpen;
       this.seam.material.opacity = (0.55 + 0.15 * Math.sin(time * 3.1)) * (op < 0.02 ? 1 : Math.max(0, 1 - op * 4));
     }
-    this.witch.dim = this.roomDim;
+    this.witch.dim = Math.max(this.roomDim, this.blackout * 1.25);
     this.witch.update(dt, time, this.flicker, this.camera);
-    const bd = 1 - this.roomDim * 0.62;
+    const bd = (1 - this.roomDim * 0.62) * (1 - this.blackout * 0.84);
     this.backdrop.material.color.setScalar(bd * (0.97 + this.flicker * 0.02));
     for (const m of this.tableMats) m.color.setScalar(1 - this.roomDim * 0.5);
-    this.ambient.intensity = 0.9 * (1 - this.roomDim * 0.5);
+    this.ambient.intensity = 0.9 * (1 - this.roomDim * 0.5) * (0.1 + 0.9 * lit);
+    this.key.intensity = 0.9 * (0.08 + 0.92 * lit);
+    (this.grade.uniforms.uDark as { value: number }).value = this.blackout;
+    for (const b of this.bolts) b.update(dt, this.camera);
     this.ball.material.uniforms.uTime.value = time;
     this.ball.material.uniforms.uPulse.value = 0.3 + 0.2 * Math.sin(time * 1.7);
     this.motes.uniforms.uTime.value = time;
     this.particles.update(dt);
     for (const m of this.mist) {
       m.s.position.set(m.base.x + Math.sin(time * 0.11 + m.seed) * 0.35, m.base.y + Math.sin(time * 0.23 + m.seed) * 0.04, m.base.z);
-      (m.s.material as THREE.SpriteMaterial).opacity = m.op * (0.8 + 0.2 * Math.sin(time * 0.31 + m.seed * 2)) * (1 - this.roomDim * 0.5);
+      (m.s.material as THREE.SpriteMaterial).opacity = m.op * (0.8 + 0.2 * Math.sin(time * 0.31 + m.seed * 2)) * (1 - this.roomDim * 0.5) * (0.12 + 0.88 * lit);
     }
 
     // Camera: base position + parallax + shake
@@ -541,5 +594,79 @@ export class Stage {
 
   render() {
     this.composer.render();
+  }
+
+  private warmed = new Set<THREE.Texture>();
+
+  /**
+   * Compile every shader and upload every picture that has arrived, before the player needs them:
+   * left to the first frame that shows them, they stall the game mid-scene. `pause` runs between
+   * uploads (a frame on screen, or nothing while the boot screen covers the canvas).
+   */
+  async prewarm(pause: () => Promise<void>) {
+    const r = this.renderer;
+    // programs depend on where they draw to: compile for the composer's buffer, not the screen
+    r.setRenderTarget(this.composer.renderTarget1);
+    try {
+      await r.compileAsync(this.scene, this.camera);
+    } catch (e) {
+      console.warn(e); // it only means the first frames compile as they go
+    }
+    r.setRenderTarget(null);
+    const todo = new Set<THREE.Texture>();
+    const add = (v: unknown) => {
+      if (v instanceof THREE.Texture && v.image && !this.warmed.has(v)) todo.add(v);
+    };
+    this.scene.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+      for (const mat of Array.isArray(m) ? m : m ? [m] : []) {
+        for (const v of Object.values(mat)) add(v);
+        const u = (mat as THREE.ShaderMaterial).uniforms;
+        if (u) for (const { value } of Object.values(u)) add(value);
+      }
+    });
+    for (const t of todo) {
+      this.warmTexture(t);
+      await pause();
+    }
+  }
+
+  /**
+   * Draw everything once, hidden things included, into a thumbnail nobody sees. Graphics drivers only
+   * finish a shader and take in a mesh when it is first drawn, which would otherwise be the moment the
+   * door opens or the seals appear.
+   */
+  rehearse() {
+    const cam = this.camera;
+    const at = cam.position.clone(), turn = cam.quaternion.clone();
+    const was: [THREE.Object3D, boolean, boolean][] = [];
+    this.scene.traverse((o) => {
+      was.push([o, o.visible, o.frustumCulled]);
+      o.visible = true;
+      o.frustumCulled = false;
+    });
+    cam.position.copy(this.playCam());
+    cam.lookAt(this.playTarget());
+    cam.updateMatrixWorld();
+    // same pixel format and smoothing as the real buffer: drivers build a variant per format
+    const rt = new THREE.WebGLRenderTarget(64, 64, { type: THREE.HalfFloatType, samples: 4 });
+    this.renderer.setRenderTarget(rt);
+    this.renderer.render(this.scene, cam);
+    this.renderer.setRenderTarget(null);
+    rt.dispose();
+    for (const [o, visible, culled] of was) {
+      o.visible = visible;
+      o.frustumCulled = culled;
+    }
+    cam.position.copy(at);
+    cam.quaternion.copy(turn);
+    cam.updateMatrixWorld();
+  }
+
+  /** Upload one texture now rather than on the frame that first shows it. */
+  warmTexture(t: THREE.Texture) {
+    if (this.warmed.has(t)) return;
+    this.warmed.add(t);
+    this.renderer.initTexture(t);
   }
 }

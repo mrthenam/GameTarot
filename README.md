@@ -155,36 +155,45 @@ Máy chủ (`server/botguard.mjs`) và game (`src/core/guard.ts`) chặn bot, c�
   - Mỗi câu được thu tối đa 3 bản, giữ bản Whisper nghe đúng nhất. Đợt rút gọn tháng 12/2026 thu trên máy chưa cài Whisper, nên Gemini nghe lại từng câu thay; cả 47 câu đạt 0,75–1,00 (lời đọc lá bài 0,91–1,00).
   - Nếu file giọng chưa tải xong đúng lúc cần (mạng chậm), game chờ tối đa 0,8 giây với câu ngắn và 2 giây với lời đọc lá bài, thay vì đọc im lặng.
 - Quạt 11 lá bài bay lơ lửng: nâng lên khi rê chuột. Trên điện thoại, chạm lần 1 để nâng (kèm gợi ý "Chạm lần nữa để chọn lá này"), lần 2 để chọn; chạm ra ngoài để hạ lá xuống. Lá bài chỉ chọn được bằng chuột hoặc chạm (không bằng bàn phím), để lớp chặn bot xét được con trỏ đã tới đó thế nào. Hoạt ảnh xáo và chia bài từ tay phù thủy; từ lượt thứ hai trở đi xáo nhanh hơn (khoảng 1,5 giây thay vì 2,5 giây).
-- Chuỗi mở bài hồi hộp:
-  1. Lá bài bay tới trước mặt người chơi, vòng tròn ma thuật hiện ra, nhịp tim dồn dập.
-  2. **3 tầng phong ấn** phải chạm để phá. Mỗi tầng vỡ lộ dần màu độ hiếm và có thể "nâng cấp" (Xanh → Tím → Hồng → Vàng), tầng cuối có màu chập chờn trước khi chốt.
-  3. Lá bài rung mạnh, rồi lật kèm chớp sáng, tia sáng và pháo hạt.
-  4. Món quà trồi lên từ sau lá bài.
-- Phá phong ấn: chạm (hoặc Space/Enter) nhanh liên tiếp vẫn được tính, kể cả lúc phong ấn trước còn đang vỡ.
+- Chuỗi mở bài hồi hộp (`src/game/game.ts`, `src/scene/clues.ts`), khoảng 8 giây với quà thường, 10–11 giây với quà lớn:
+  1. Lá bài bay tới trước mặt người chơi theo một trong ba kiểu bay, vòng tròn ma thuật hiện ra, nhịp tim dồn dập.
+  2. **3 tầng phong ấn, nhấn giữ để phá** (chuột, ngón tay, hoặc phím Space/Enter). Vòng sáng khép dần, lá bài rung, tiếng ngân cao dần, điện thoại Android rung theo. Chạm liên tiếp cũng phá được; buông tay một lúc thì vòng sáng lùi chậm.
+  3. **Mỗi tầng vỡ hé lộ một điều về lá bài:** nguyên tố (Lửa, Nước, Gió, Đất; màu và hạt sáng theo nguyên tố), rồi bóng hình mờ của tranh, rồi con số La Mã. Vì vậy lượt trúng quà thường cũng có cái để đoán.
+  4. Màu độ hiếm (Tím, Hồng, Vàng) chỉ hiện khi món quà thật sự Hiếm trở lên; tầng cuối của quà Sử Thi và Huyền Thoại có màu chập chờn trước khi chốt. Không có kiểu "suýt trúng" giả.
+  5. Lá bài lật kèm chớp sáng, tia sáng và pháo hạt; món quà trồi lên từ sau lá bài.
+- **Bốn nhịp mở bài** (`src/game/rhythm.ts`): đều tay, dây chuyền (giữ một lần, hai tầng sau tự vỡ), cứng đầu (tầng cuối bật lại một lần), và lặng (tối và im hẳn rồi mới lật). Chọn ngẫu nhiên, không lặp kiểu vừa dùng, không liên quan tới quà nên không đoán được quà qua nhịp. Tỉ lệ quà không đổi.
+- **Cảnh riêng cho quà lớn:**
+  - Sử Thi: nến lụi xuống, phù thủy đứng dậy, ba sao chổi hồng xoáy vào lá bài.
+  - Huyền Thoại: từng ngọn nến tắt, im lặng, ba tia sét vàng đánh xuống lá bài, nến bùng cháy lại và mưa vàng rơi.
+  - Máy bật "giảm chuyển động" thì bớt chớp sáng, rung màn hình và không rung máy.
 - Bảng kết quả: độ hiếm và nhãn "Lá mới" cùng một hàng, tên lá bài (Việt/Anh), từ khóa, lời đọc của phù thủy (sáng dần theo giọng), rồi thẻ quà gồm món quà, mã voucher (chạm để sao chép, có dấu xác nhận) và hạn dùng.
 - Vòng lặp giữ chân người chơi: lượt theo ngày với đồng hồ đếm ngược, quà "+1 lượt", thanh *Năng lượng vũ trụ* (bảo đảm quà Hiếm), *Bộ sưu tập* 22 lá (ưu tiên ra lá chưa có), *Túi quà*.
 - Âm thanh tự tổng hợp bằng WebAudio: nhạc nền huyền bí (Rê thứ, harp/pad/celesta), tiếng vỡ phong ấn, nhịp tim, riser, lật bài, quà. Có nút tắt tiếng.
-- Bố cục dọc cho điện thoại và bố cục ngang cho máy tính. Trên điện thoại, lá bài to và ở giữa màn hình lúc phá phong ấn; khi bảng kết quả trồi lên, lá bài (cùng món quà và vầng sáng) lướt lên khoảng trống phía trên, nên tên lá, món quà và mã quà cùng hiện mà không phải cuộn.
-- Màn chờ "Đang thắp nến…" trong lúc tải, thay cho màn hình đen.
-- Máy yếu: nếu khung hình chậm kéo dài, game tự giảm độ phân giải vẽ (từ 2× xuống dần tới 1×) để giữ mượt.
+- Bố cục dọc cho điện thoại và bố cục ngang cho máy tính. Trên điện thoại, lúc phá phong ấn camera tiến lại gần: gương mặt phù thủy ở nửa trên, lá bài ở nửa dưới, nên thấy được cô ấy phản ứng. Khi bảng kết quả trồi lên, lá bài (cùng món quà và vầng sáng) lướt lên góc trái, phù thủy ngồi bên phải đọc lời bài.
+- Tải theo thứ tự (`src/core/assets.ts`, `src/main.ts`): cánh cửa trước, rồi phòng và phù thủy. Bấm "Bước vào phòng" khi phòng chưa tải xong thì nút hiện phần trăm, và cửa chỉ mở khi phòng đã đủ hình. Ảnh mặt lá bài tải khi cần (đỡ khoảng 3 MB mỗi lần vào). Máy chủ nén JS, CSS và JSON. Đo ngày 21/12/2026 trên bản build: mỗi lần vào tải 2,4 MB (trước là 6,3 MB); phòng sẵn sàng sau 2,3 giây với 4G tốt (12 Mbps) và 7,8 giây với 4G yếu (2,5 Mbps).
+- Không khựng: shader, hình và âm thanh được chuẩn bị sẵn sau màn chờ, trước khi người chơi thấy chúng (`stage.prewarm`, `stage.rehearse`, `audio.prepare`). Đo ngày 21/12/2026 trên Chrome giả lập chip chậm gấp 4 lần: 60 khung hình/giây ở mọi đoạn, kể cả cảnh Huyền Thoại. Giả lập chậm gấp 8 lần: 55–57, khựng lâu nhất 90 ms. Chưa đo trên điện thoại thật.
+- Máy yếu: nếu khung hình chậm kéo dài (dưới khoảng 50 khung hình/giây), game tự giảm độ phân giải vẽ, và trả lại nếu giảm mà không nhanh hơn.
 - Máy chủ quà (`server/`, Node + SQLite) và trang admin (`admin.html`):
   - quà có tỉ lệ trúng, tổng số giải và giới hạn mỗi ngày;
   - quà dự phòng khi hết quà;
   - bốc quà và phát mã ngay trên máy chủ;
   - nhân viên tra và xác nhận đổi mã;
-  - thống kê lượt bốc.
+  - thống kê lượt bốc;
+  - chuyển nhà: `SEED_DATA` (từ `scripts/export_seed.mjs`) gộp lượt bốc, người chơi và số giải đã phát của máy chủ cũ vào máy chủ mới một lần duy nhất, giữ nguyên các lượt đã có ở đó.
 
 ## Còn lại / gợi ý
 
 - Nhạc nền và hiệu ứng vẫn tổng hợp bằng code. Khóa `GOOGLE_API_KEY` nay có liệt kê model nhạc Lyria nhưng chưa thử.
 - Phù thủy 3D thật: ảnh tham chiếu và prompt đã có, đang chờ mô hình GLB tạo trên web Tripo. Bản 2.5D hiện tại sẽ là phương án dự phòng.
+- Tích hợp với iPOS: `docs/api-ipos-can-cung-cap.html` (và `.pdf` để gửi) liệt kê 10 API phía iPOS cần chia sẻ hoặc làm thêm. Đây là bản đề xuất 0.2 ngày 21/12/2026, theo hướng game gọi sang iPOS và iPOS tạo mã voucher; phía game chưa lập trình phần gọi này, còn chờ iPOS trả lời và MKT chốt cách tính lượt. Bản 0.1 (`tai-lieu-api-tich-hop-ipos`, hai chiều, game tự tạo mã) là bản cũ, không gửi nữa.
 - Đếm lượt chơi trên máy chủ theo từng khách. Cần khách đăng nhập (số điện thoại Zalo) mới chống được việc xóa dữ liệu để có lượt mới.
-- Có thể thêm: chia sẻ lá bài lên mạng xã hội để nhận thêm lượt, phần thưởng khi hoàn thành bộ 22 lá.
+- Chờ MKT duyệt: thưởng khi đủ 7, 14, 22 lá, thưởng chuỗi ngày chơi, thêm quà nhỏ dễ trúng (hiện khoảng 98% lượt chỉ được thẻ câu chúc), màn thể lệ và danh sách quà. Có thể thêm chia sẻ lá bài lên mạng xã hội để nhận thêm lượt.
+- Chạy thử trên điện thoại thật (Android tầm thấp, iPhone) để xác nhận độ mượt và độ rung.
 - **Tạm hoãn, chờ lệnh (13/11/2026): sửa theo [chính sách kiểm duyệt Zalo Mini App](https://miniapp.zaloplatforms.com/documents/zalo-mini-app-censorship-policy/?lang=vi).** Zalo không cho mở web bên ngoài qua webview, nên game phải được đóng vào chính gói Mini App (giới hạn 10 MB mỗi gói, 3 MB mỗi file; bản build hiện tại khoảng 7 MB). Việc cần làm khi bắt đầu:
   - Sơ đồ swimlane (`.archify/workflow-tich-luot-choi-20261112-110518/`): ở Bước 1, chỉ xin số điện thoại khi khách bấm chơi hoặc xem lượt, không xin ngay lúc mở; khách từ chối vẫn xem được thể lệ và danh sách quà.
   - Bộ slide quy trình mới: thêm slide "Đưa game vào Mini App", sửa Bước 1, thêm các lưu ý về chữ "trả thưởng" (chỉ dùng quà voucher), Checkout SDK nếu màn hết lượt hiện giá, và ghi ngày bắt đầu, kết thúc chương trình.
   - Bộ slide cũ: bỏ phương án dự phòng "Web riêng (openWebview)".
-  - Game: bỏ bộ font `.woff` trùng (0,49 MB), tải ảnh mặt bài sau khi căn phòng đã hiện (Zalo coi tải quá 10 giây là vi phạm), chạy thử trên điện thoại thật trong Zalo.
+  - Game: bỏ bộ font `.woff` trùng (0,49 MB), (tải ảnh mặt bài sau khi căn phòng đã hiện: đã xong), chạy thử trên điện thoại thật trong Zalo.
   - Giọng đọc (`public/voice`, 3,1 MB) làm gói vượt 10 MB: tải file giọng từ máy chủ game thay vì đóng vào gói, hoặc giảm bitrate.
 
 ## Quay video kiểm tra
@@ -193,7 +202,8 @@ Khi `npm run dev` đang chạy:
 
 ```bash
 node scripts/capture.mjs shots              # ảnh các khoảnh khắc chính → screenshots/shots
-node scripts/capture.mjs video --rarity legendary   # video ~19 s → screenshots/proof.mp4
+node scripts/capture.mjs video --rarity legendary --rhythm stubborn   # video có tiếng → screenshots/proof.mp4
+node scripts/capture.mjs video --w 390 --h 844 --dpr 2 --rarity epic --rhythm chain --out proof-phone
 node scripts/capture.mjs witch --w 1600 --h 900     # video phù thủy diễn, có khung phóng to mặt → screenshots/witch.mp4
 node scripts/capture.mjs voice --card 19            # video có tiếng: lời chào, chọc, phong ấn, đọc lá → screenshots/voice.mp4
 node scripts/witchlab.mjs face                      # chụp từng biểu cảm (face|body) → screenshots/witchlab
@@ -201,7 +211,7 @@ node scripts/witchlab.mjs face                      # chụp từng biểu cảm
 
 Trang `witchlab.html` (chỉ dùng khi phát triển) hiện riêng phù thủy ở cự ly gần để chỉnh khung rối. Thêm `&orbit=30` để nhìn lệch góc kiểm tra chiều sâu (với script: `ORBIT=30 node scripts/witchlab.mjs body`). Trong console, `window.__ov = { uLid: [1, 1, 0, 0] }` ép một biểu cảm cụ thể.
 
-Script dùng Chrome thật có GPU, bước thời gian cố định 1/30 s (`?capture=1`).
+Script dùng Chrome thật có GPU, bước thời gian cố định 1/30 s (`?capture=1`). Ở chế độ `video`, script ghi lại thời điểm từng âm thanh rồi phát lại trong một trang chạy thật để thu tiếng.
 
 ## Tài nguyên
 
@@ -221,6 +231,6 @@ Script dùng Chrome thật có GPU, bước thời gian cố định 1/30 s (`?c
 | Phù thủy tư thế chữ T | Ảnh tham chiếu toàn thân để tạo mô hình 3D trên Tripo | — (chưa dùng trong game) | `asset_src/witch3d/witch_tpose_clean.png` | 10¢ |
 | Âm thanh | Nhạc nền và hiệu ứng tổng hợp bằng WebAudio | vòng lặp 8 ô nhịp, 72 BPM | `src/audio/audio.ts` | 0 |
 | Giọng phù thủy (47 câu) | Gemini TTS `gemini-2.5-flash-preview-tts`, giọng Erinome (cô gái trẻ giọng Bắc, nói nhanh): 22 lời đọc lá bài và 25 câu thoại. Lời lấy từ `src/data/tarot.ts` và `src/data/lines.ts` | MP3 mono 24 kHz, 48 kbps, tổng 4,3 phút, 1,7 MB; tải khi cần | `public/voice/*.mp3` và `manifest.json` (từ `npm run voice`); các bản thử giọng trong `asset_src/voice/` | ≈ 0,35 $ cho bản đầu (ước tính), ≈ 0,46 $ cho bản giọng Vindemiatrix thu trước đó, dưới 0,2 $ cho bản rút gọn tháng 12/2026 (ước tính) |
-| Texture thủ tục | Phong ấn, vòng ma thuật, tia sáng, khăn nhung, tường đá | — | `src/scene/textures.ts` | 0 |
+| Texture thủ tục | Phong ấn, vòng ma thuật, tia sáng, dấu bốn nguyên tố, con số La Mã, khăn nhung, tường đá | — | `src/scene/textures.ts` | 0 |
 
 **Tổng chi phí tạo tài nguyên: ≈ 3,09 $.**

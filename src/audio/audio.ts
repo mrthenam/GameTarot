@@ -30,12 +30,17 @@ export class AudioEngine {
   private timer: number | null = null;
   muted = false;
 
-  /** Must be called from a user gesture. */
-  init() {
-    if (this.ctx) {
-      void this.ctx.resume();
-      return;
-    }
+  /** From a user gesture: let the sound out. Resolves once it is running (or won't be). */
+  async init(): Promise<void> {
+    this.prepare();
+    const ctx = this.ctx;
+    if (!ctx || ctx.state === 'running') return;
+    await Promise.race([ctx.resume().catch(() => {}), new Promise<void>((r) => setTimeout(r, 500))]);
+  }
+
+  /** Build the whole sound chain. Takes long enough to skip frames, so it runs behind the boot screen. */
+  prepare() {
+    if (this.ctx) return;
     const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AC) return;
     const ctx = new AC();
@@ -295,6 +300,71 @@ export class AudioEngine {
     const notes = [[74, 77, 81], [74, 78, 81, 86], [74, 78, 81, 85, 90], [74, 78, 81, 86, 90, 93]][tier];
     notes.forEach((n, k) => this.bell(mtof(n), t + k * 0.07, 2.4, 0.08));
     this.noise(t, 1.2, { gain: 0.08, type: 'highpass', f0: 5000, q: 0.3, attack: 0.05, rev: 1 });
+  }
+
+  /**
+   * The hum of a seal being held: it climbs as the seal gives way. Call `set` every frame while
+   * holding, `end` once it broke or the reveal moved on.
+   */
+  charge(): { set: (k: number) => void; end: () => void } {
+    if (!this.ok()) return { set: () => {}, end: () => {} };
+    const ctx = this.ctx!;
+    const g = ctx.createGain();
+    g.gain.value = 0;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = 500;
+    f.connect(g).connect(this.sfxBus);
+    const send = ctx.createGain();
+    send.gain.value = 0.5;
+    g.connect(send).connect(this.reverbSend);
+    const oscs = ([['sine', 1], ['triangle', 1.5], ['sawtooth', 2.01]] as const).map(([type, r]) => {
+      const o = ctx.createOscillator();
+      const og = ctx.createGain();
+      og.gain.value = type === 'sawtooth' ? 0.12 : 0.5;
+      o.type = type;
+      o.frequency.value = 98 * r;
+      o.connect(og).connect(f);
+      o.start();
+      return { o, r };
+    });
+    return {
+      set: (k) => {
+        const t = ctx.currentTime;
+        g.gain.setTargetAtTime(k > 0.01 ? 0.03 + k * 0.15 : 0, t, 0.04);
+        f.frequency.setTargetAtTime(500 + k * k * 4200, t, 0.05);
+        for (const { o, r } of oscs) o.frequency.setTargetAtTime(98 * r * Math.pow(2, k * 1.25), t, 0.05);
+      },
+      end: () => {
+        const t = ctx.currentTime;
+        g.gain.setTargetAtTime(0, t, 0.05);
+        for (const { o } of oscs) o.stop(t + 0.4);
+      },
+    };
+  }
+
+  /** The seal holds: a dull knock and a glassy slide back. */
+  resist() {
+    if (!this.ok()) return;
+    const t = this.now;
+    this.tone(130, t, 0.3, { gain: 0.3, endFreq: 60 });
+    this.noise(t, 0.4, { gain: 0.09, type: 'bandpass', f0: 4200, f1: 700, q: 3, rev: 0.6 });
+    this.bell(mtof(68), t, 1.2, 0.06);
+  }
+
+  /** Candles blown out, one breath after another. */
+  snuff() {
+    if (!this.ok()) return;
+    for (let i = 0; i < 5; i++) this.noise(this.now + i * 0.13, 0.22, { gain: 0.09, type: 'bandpass', f0: 1800, f1: 380, q: 0.8, attack: 0.03, rev: 0.4 });
+    this.tone(48, this.now, 1.6, { gain: 0.22, attack: 0.5, endFreq: 38 });
+  }
+
+  thunder(strength = 1) {
+    if (!this.ok()) return;
+    const t = this.now;
+    this.noise(t, 0.16, { gain: 0.4 * strength, type: 'highpass', f0: 1800, q: 0.4, attack: 0.002, rev: 0.7 });
+    this.noise(t + 0.03, 1.9, { gain: 0.42 * strength, type: 'lowpass', f0: 900, f1: 70, q: 0.6, attack: 0.01, rev: 0.9 });
+    this.tone(58, t, 1.1, { gain: 0.4 * strength, endFreq: 28 });
   }
 
   riser(dur: number) {

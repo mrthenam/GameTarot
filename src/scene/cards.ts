@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { TAROT } from '../data/tarot';
 import { cardGlowTexture, sealRingTexture } from './textures';
 import backUrl from '../assets/cards/back.webp?url';
+import { loadImage, loadTexture } from '../core/assets';
 
 export const CARD_W = 0.3;
 export const CARD_H = 0.447;
@@ -18,16 +19,6 @@ export function cardImageUrl(id: number): string {
   return frontModules[key];
 }
 export const cardBackUrl = backUrl;
-
-function loadImage(url: string): Promise<HTMLImageElement> {
-  return new Promise((res, rej) => {
-    const img = new Image();
-    img.decoding = 'async';
-    img.onload = () => res(img);
-    img.onerror = rej;
-    img.src = url;
-  });
-}
 
 interface Shared {
   faceGeo: THREE.ShapeGeometry;
@@ -56,7 +47,7 @@ function roundedRect(w: number, h: number, r: number): THREE.Shape {
   return s;
 }
 
-export async function initCardAssets(): Promise<void> {
+export function initCardAssets() {
   const shape = roundedRect(CARD_W, CARD_H, 0.016);
   const faceGeo = new THREE.ShapeGeometry(shape, 6);
   const pos = faceGeo.attributes.position;
@@ -67,9 +58,7 @@ export async function initCardAssets(): Promise<void> {
   uv.needsUpdate = true;
   const edgeGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.0026, bevelEnabled: false, curveSegments: 6 });
   edgeGeo.translate(0, 0, -0.0013);
-  const backTex = new THREE.TextureLoader().load(backUrl);
-  backTex.colorSpace = THREE.SRGBColorSpace;
-  backTex.anisotropy = 8;
+  const backTex = loadTexture(backUrl, 'room');
   shared = {
     faceGeo,
     edgeGeo,
@@ -90,12 +79,18 @@ export function frontTexture(id: number): Promise<THREE.Texture> {
   let p = frontCache.get(id);
   if (!p) {
     p = (async () => {
-      const img = await loadImage(cardImageUrl(id));
+      // a card whose picture won't come still turns over, with its name on a plain face
+      const img = await loadImage(cardImageUrl(id)).catch(() => null);
+      if (!img) frontCache.delete(id); // the next look at this card tries again
       const c = document.createElement('canvas');
       c.width = 720;
       c.height = 1073;
       const g = c.getContext('2d')!;
-      g.drawImage(img, 0, 0, 720, 1073);
+      if (img) g.drawImage(img, 0, 0, 720, 1073);
+      else {
+        g.fillStyle = '#1d1d45';
+        g.fillRect(0, 0, 720, 1073);
+      }
       drawCardText(g, id);
       const t = new THREE.CanvasTexture(c);
       t.colorSpace = THREE.SRGBColorSpace;
@@ -105,6 +100,17 @@ export function frontTexture(id: number): Promise<THREE.Texture> {
     frontCache.set(id, p);
   }
   return p;
+}
+
+/** Draw one face's lettering on a scrap canvas, so the browser has its text shaders ready before a reveal. */
+export function warmFace() {
+  const c = document.createElement('canvas');
+  c.width = 720;
+  c.height = 1073;
+  const g = c.getContext('2d')!;
+  g.fillRect(0, 0, 720, 1073);
+  drawCardText(g, 10);
+  return new THREE.CanvasTexture(c);
 }
 
 function goldFill(g: CanvasRenderingContext2D, y0: number, y1: number) {

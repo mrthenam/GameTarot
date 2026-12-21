@@ -38,7 +38,10 @@ export class UI {
   private el: Record<string, HTMLElement> = {};
   private bubbleToken = 0;
   private hintText = '';
-  bubbleAnchor = { x: 0, y: 0 };
+  /** Where her speech bubble goes on phones: above the hint line, or under the HUD during a reveal. */
+  bubbleTop = false;
+  private bubbleW = 0; // measured when the text changes: reading it every frame forces a layout
+  private bubbleAt = '';
 
   constructor(root: HTMLElement, cfg: GameConfig, state: GameState, audio: AudioEngine) {
 
@@ -87,12 +90,58 @@ export class UI {
       this.el.soundBtn.innerHTML = this.audio.muted ? SVG.mute : SVG.sound;
     });
     this.el.modal.addEventListener('click', (e) => { if (e.target === this.el.modal) this.closeModal(); });
+    window.addEventListener('resize', () => (this.bubbleW = 0));
     this.refreshCounters();
   }
 
   // ------------------------------------------------------------ intro
-  onEnter(fn: () => void) {
-    this.el.enter.addEventListener('click', fn, { once: true });
+  /** `tap`: the button was pressed (sound may start now); `go`: the room is ready and the door opens. */
+  onEnter(tap: () => void, go: () => void) {
+    this.el.enter.addEventListener('click', () => {
+      tap();
+      this.wantsIn = true;
+      if (this.roomIn) go();
+      else this.setRoomProgress(this.roomP);
+    });
+    this.enterNow = go;
+  }
+  private wantsIn = false;
+  private roomIn = false;
+  private roomP = 0;
+  private enterNow = () => {};
+
+  /**
+   * The room's pictures are still coming (0..1). A player who taps early sees how far along they are,
+   * and the door opens by itself once the room is there: never into an empty one.
+   */
+  setRoomProgress(p: number) {
+    this.roomP = p;
+    if (this.roomIn) return;
+    const b = this.el.enter;
+    b.style.setProperty('--p', `${Math.round(p * 100)}%`);
+    b.classList.toggle('loading', this.wantsIn);
+    b.textContent = this.wantsIn ? `Đang thắp nến… ${Math.round(p * 100)}%` : 'Bước vào phòng';
+  }
+  roomReady() {
+    this.roomIn = true;
+    this.el.enter.classList.remove('loading');
+    this.el.enter.textContent = 'Bước vào phòng';
+    if (this.wantsIn) this.enterNow();
+  }
+
+  /** Lay out and paint the result panel once behind the boot screen, so its first real showing doesn't stall. */
+  async warmResult() {
+    const p = this.el.result;
+    p.innerHTML = `<div class="r-head"><span class="r-rarity">✦ Hiếm</span><span class="r-new">Lá mới · 1/22</span></div>
+      <div class="r-title"><span class="r-num">XVII</span><h2 class="r-name">Ngôi Sao</h2><span class="r-en">The Star</span></div>
+      <div class="r-keys"><span>Hy vọng</span></div><p class="r-msg"><span class="lit">${esc(TAROT[17].message)}</span></p>
+      <div class="gift"><div class="g-row"><div class="g-text"><div class="g-cap">Quà của bạn</div><div class="g-name">Ưu đãi</div>
+      <div class="g-desc">Nhận tại quầy</div></div></div><button class="v-code" tabindex="-1"><span>TAROT</span>${SVG.copy}</button></div>
+      <div class="r-actions"><button class="btn primary" tabindex="-1">Bốc tiếp</button><button class="btn ghost" tabindex="-1">Túi quà</button></div>`;
+    p.classList.add('on');
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    p.classList.remove('on');
+    p.innerHTML = '';
   }
   setIntroTurns(n: number) {
     this.el.introTurns.textContent = n > 0 ? `Hôm nay bạn có ${n} lượt bốc bài` : 'Bạn đã dùng hết lượt hôm nay';
@@ -100,8 +149,7 @@ export class UI {
   async hideIntro() {
     const e = this.el.intro;
     await clock.tween(0.9, (k) => {
-      e.style.opacity = String(1 - k);
-      e.style.transform = `scale(${1 + k * 0.06})`;
+      e.style.opacity = String(1 - k); // fade only: scaling it would make the browser redraw the title every frame
     }, ease.inOutSine);
     e.style.display = 'none';
   }
@@ -148,7 +196,10 @@ export class UI {
     const chars = [...text];
     await clock.tween(typeSec ?? Math.min(2.2, chars.length * 0.03), (_, raw) => {
       if (token !== this.bubbleToken) return;
-      t.textContent = chars.slice(0, Math.ceil(raw * chars.length)).join('');
+      const now = chars.slice(0, Math.ceil(raw * chars.length)).join('');
+      if (now === t.textContent) return;
+      t.textContent = now;
+      this.bubbleW = 0;
     }, ease.linear);
     await clock.wait(hold);
     if (token === this.bubbleToken) b.classList.remove('on');
@@ -159,20 +210,20 @@ export class UI {
   }
   placeBubble(x: number, y: number) {
     const b = this.el.bubble;
+    if (!b.classList.contains('on')) return;
     const w = window.innerWidth;
     const narrow = w < 700;
-    const bw = b.offsetWidth || 280;
-    let left = narrow ? (w - bw) / 2 : x + 70;
-    left = Math.max(12, Math.min(w - bw - 12, left));
+    this.bubbleW ||= b.offsetWidth || 280;
+    let left = narrow ? (w - this.bubbleW) / 2 : x + 70;
+    left = Math.round(Math.max(12, Math.min(w - this.bubbleW - 12, left)));
+    // phones: above the hint line, clear of the fan; during a reveal the card is there, so over her head
+    const top = !narrow ? `${Math.round(Math.max(70, y - 60))}px` : this.bubbleTop ? '76px' : '';
+    const at = `${left}|${top}|${narrow}`;
+    if (at === this.bubbleAt) return;
+    this.bubbleAt = at;
     b.style.left = `${left}px`;
-    if (narrow) {
-      // phones: sit above the hint line, clear of the cards
-      b.style.top = '';
-      b.style.bottom = '96px';
-    } else {
-      b.style.bottom = '';
-      b.style.top = `${Math.max(70, y - 60)}px`;
-    }
+    b.style.top = top;
+    b.style.bottom = top ? '' : '96px';
     b.classList.toggle('narrow', narrow);
   }
 

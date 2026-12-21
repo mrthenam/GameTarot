@@ -2,10 +2,12 @@
 //   node scripts/capture.mjs shots  [--w 1280 --h 720] [--rarity legendary]
 //   node scripts/capture.mjs video  [--w 1280 --h 720] [--rarity legendary]
 //   node scripts/capture.mjs voice  [--w 1280 --h 720] [--rarity legendary] [--card 19]
-// Frames land in screenshots/<mode>/; video mode also encodes screenshots/proof.mp4, voice mode
+// --rhythm steady|chain|stubborn|hush picks how the seals behave (default steady).
+// Frames land in screenshots/<mode>/ (--out renames it); video mode also encodes screenshots/proof.mp4
+// (or <out>.mp4) with the game's own sound, replayed and recorded in a second pass; voice mode
 // screenshots/voice.mp4 with the witch's recorded lines laid under the picture where she said them.
 import { chromium } from 'playwright-core';
-import { mkdirSync, rmSync, existsSync } from 'node:fs';
+import { mkdirSync, rmSync, existsSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 
@@ -19,6 +21,7 @@ const W = Number(opt('w', 1280));
 const H = Number(opt('h', 720));
 const rarity = opt('rarity', 'legendary');
 const forceCard = opt('card', null);
+const rhythm = opt('rhythm', 'steady');
 const url = opt('url', 'http://localhost:5173/');
 const outDir = path.resolve('screenshots', opt('out', mode));
 
@@ -35,7 +38,7 @@ const browser = await chromium.launch({
   headless: true,
   args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'],
 });
-const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
+const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: Number(opt('dpr', 1)) });
 const errors = [];
 page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(`[${m.type()}] ${m.text()}`); });
 page.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
@@ -47,6 +50,7 @@ const gl = await page.evaluate(() => window.__gl);
 console.log('renderer:', gl);
 if (/swiftshader|llvmpipe|lavapipe/i.test(gl)) console.warn('WARNING: software renderer');
 await page.evaluate((r) => { window.__game.state.forceRarity = r; }, rarity);
+await page.evaluate((id) => { window.__game.forceRhythm = id; }, rhythm);
 if (forceCard !== null) await page.evaluate((c) => { window.__game.state.forceCard = c; }, Number(forceCard));
 
 let frame = 0;
@@ -54,8 +58,8 @@ let t0 = 0;
 let voiceLog = [];
 const step = (n = 1) => page.evaluate((k) => window.__step(k), n);
 const shot = async (name) => {
-  const f = path.join(outDir, name ?? `frame_${String(frame).padStart(4, '0')}.png`);
-  await page.screenshot({ path: f });
+  const f = path.join(outDir, name ?? `frame_${String(frame).padStart(4, '0')}.jpg`);
+  await page.screenshot(name ? { path: f } : { path: f, type: 'jpeg', quality: 95 });
   frame++;
   return f;
 };
@@ -78,6 +82,85 @@ const waitPhase = async (p, maxSec = 20) => {
   throw new Error(`timeout waiting for phase ${p}, at ${await phase()}`);
 };
 
+/** Hold the seals down one after another like a player would; `each(k)` runs as seal k gives way. */
+const holdSeals = async (each = async () => {}) => {
+  let broken = 0, was = 'seals';
+  await waitPhase('seals');
+  for (let i = 0; i < 20 * 30 && broken < 3; i++) {
+    await page.evaluate(() => window.__game.press());
+    await step(1);
+    if (recording) await shot();
+    const now = await phase();
+    if (was === 'seals' && now === 'busy') await each(++broken);
+    was = now;
+  }
+  await page.evaluate(() => window.__game.release());
+};
+
+/** Frames are stepped, not played, so nothing sounds while capturing: note what the game asks for and when. */
+const logSounds = () => page.evaluate(() => {
+  const a = window.__game.audio;
+  const log = (window.__sounds = []);
+  const note = (name, args) => log.push({ t: window.__time(), name, args });
+  let depth = 0, holds = 0;
+  for (const [name, d] of Object.entries(Object.getOwnPropertyDescriptors(Object.getPrototypeOf(a)))) {
+    if (typeof d.value !== 'function' || ['constructor', 'init', 'prepare', 'ok', 'setMuted', 'voiceDuck'].includes(name)) continue;
+    a[name] = (...args) => {
+      if (!depth) note(name, args);
+      if (name === 'charge') {
+        const id = holds++;
+        return { set: (k) => note('charge.set', [id, k]), end: () => note('charge.end', [id]) };
+      }
+      depth++;
+      try {
+        return d.value.apply(a, args);
+      } finally {
+        depth--;
+      }
+    };
+  }
+});
+
+/** Play the noted sounds and lines at their times in a live page and record what comes out. */
+const recordSound = async (sounds, lines, from, dur, file) => {
+  const live = await browser.newPage();
+  await live.addInitScript(() => {
+    const connect = AudioNode.prototype.connect;
+    AudioNode.prototype.connect = function (to, ...rest) {
+      if (to instanceof AudioDestinationNode) connect.call(this, (window.__tap ??= to.context.createMediaStreamDestination()));
+      return connect.call(this, to, ...rest);
+    };
+  });
+  await live.goto(`${url}?turns=9&reset=1`);
+  await live.waitForFunction(() => window.__ready === true, null, { timeout: 30000 });
+  const b64 = await live.evaluate(async ([sounds, lines, from, dur]) => {
+    const a = window.__game.audio, v = window.__voice;
+    const text = new Map([...v.byText].map(([t, e]) => [e.id, t]));
+    await v.warm([...new Set(lines.map((l) => text.get(l.id)))]);
+    await a.init();
+    const rec = new MediaRecorder(window.__tap.stream, { mimeType: 'audio/webm;codecs=opus', audioBitsPerSecond: 192000 });
+    const chunks = [];
+    rec.ondataavailable = (e) => chunks.push(e.data);
+    const holds = [];
+    const play = ({ name, args }) => {
+      if (name === 'charge') holds.push(a.charge());
+      else if (name.startsWith('charge.')) holds[args[0]][name.slice(7)](args[1]);
+      else a[name](...args);
+    };
+    await new Promise((ok) => { rec.onstart = ok; rec.start(); });
+    for (const s of sounds) setTimeout(() => play(s), (s.t - from) * 1000);
+    for (const l of lines) setTimeout(() => v.play(text.get(l.id)), (l.t - from) * 1000);
+    await new Promise((ok) => setTimeout(ok, dur * 1000));
+    await new Promise((ok) => { rec.onstop = ok; rec.stop(); });
+    const bytes = new Uint8Array(await new Blob(chunks).arrayBuffer());
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return btoa(bin);
+  }, [sounds, lines, from, dur]);
+  writeFileSync(file, Buffer.from(b64, 'base64'));
+  await live.close();
+};
+
 if (mode === 'shots') {
   await step(2);
   await shot('01_intro.png');
@@ -96,12 +179,10 @@ if (mode === 'shots') {
   await waitPhase('seals');
   await run(0.3);
   await shot('06_seals.png');
-  for (let k = 0; k < 3; k++) {
-    await page.evaluate(() => window.__game.tap());
-    await run(0.2);
-    await shot(`07_seal${k + 1}.png`);
-    if (k < 2) await waitPhase('seals');
-  }
+  await holdSeals(async (k) => {
+    await run(0.3);
+    await shot(`07_seal${k}.png`);
+  });
   await run(1.0);
   await shot('08_tremble.png');
   await run(0.6);
@@ -134,13 +215,7 @@ if (mode === 'shots') {
   await page.evaluate(() => window.__game.pickIndex(5));
   await waitPhase('seals');
   await run(0.5);
-  for (let k = 0; k < 3; k++) {
-    await page.evaluate(() => window.__game.tap());
-    if (k < 2) {
-      await waitPhase('seals');
-      await run(0.45);
-    }
-  }
+  await holdSeals();
   await waitPhase('result');
   await run(1.5);
 } else if (mode === 'voice') {
@@ -155,18 +230,14 @@ if (mode === 'shots') {
   await page.evaluate(() => window.__game.pickIndex(6));
   await waitPhase('seals');
   await run(1.6);
-  for (let k = 0; k < 3; k++) {
-    await page.evaluate(() => window.__game.tap());
-    if (k < 2) {
-      await waitPhase('seals');
-      await run(1.2);
-    }
-  }
+  await holdSeals();
   await waitPhase('result');
   await run(14);
   voiceLog = await page.evaluate(() => window.__voice.log);
 } else {
-  // ~18 s proof video: intro → enter → deal → pick → seals → flip → gift → result
+  // ~20 s proof video: intro → enter → deal → pick → seals → flip → gift → result
+  await logSounds();
+  t0 = (await page.evaluate(() => window.__time())) + 1 / 30; // each frame is grabbed after its step
   await run(0.6);
   await page.click('[data-el=enter]');
   await waitPhase('idle');
@@ -177,15 +248,11 @@ if (mode === 'shots') {
   await page.evaluate(() => window.__game.pickIndex(6));
   await waitPhase('seals');
   await run(0.5);
-  for (let k = 0; k < 3; k++) {
-    await page.evaluate(() => window.__game.tap());
-    if (k < 2) {
-      await waitPhase('seals');
-      await run(0.45);
-    }
-  }
+  await holdSeals();
   await waitPhase('result');
-  await run(2.8);
+  await run(3.2);
+  const heard = await page.evaluate(() => [window.__sounds, window.__voice.log]);
+  await recordSound(...heard, t0, frame / 30, path.join(outDir, 'sound.webm'));
 }
 
 console.log(`frames: ${frame} → ${outDir}`);
@@ -196,7 +263,7 @@ if (mode === 'witch') {
   // full frame with a close-up of the witch inset at the bottom right
   const mp4 = path.resolve('screenshots', 'witch.mp4');
   const cx = Math.round(W * 0.39), cy = Math.round(H * 0.05), cw = Math.round(W * 0.22);
-  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', '30', '-i', path.join(outDir, 'frame_%04d.png'),
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', '30', '-i', path.join(outDir, 'frame_%04d.jpg'),
     '-filter_complex', `[0:v]split[a][b];[b]crop=${cw}:${cw}:${cx}:${cy},scale=400:400,pad=406:406:3:3:color=0xE9C26A[z];[a]scale=1280:720[m];[m][z]overlay=W-w-16:H-h-16`,
     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '20', mp4], { stdio: 'inherit' });
   console.log('video:', mp4);
@@ -215,14 +282,14 @@ if (mode === 'voice') {
     return `[${i + 1}:a]aresample=48000${cut},adelay=${l.ms}|${l.ms}[a${i}]`;
   });
   const mix = `${parts.join(';')};${lines.map((_, i) => `[a${i}]`).join('')}amix=inputs=${lines.length}:normalize=0[aout]`;
-  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', '30', '-i', path.join(outDir, 'frame_%04d.png'), ...inputs,
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', '30', '-i', path.join(outDir, 'frame_%04d.jpg'), ...inputs,
     '-filter_complex', `[0:v]scale=1280:-2[v];${mix}`, '-map', '[v]', '-map', '[aout]', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '20',
     '-c:a', 'aac', '-b:a', '128k', '-shortest', mp4], { stdio: 'inherit' });
   console.log('video:', mp4);
 }
 if (mode === 'video') {
-  const mp4 = path.resolve('screenshots', 'proof.mp4');
-  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', '30', '-i', path.join(outDir, 'frame_%04d.png'),
-    '-vf', 'scale=1280:-2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '20', mp4], { stdio: 'inherit' });
+  const mp4 = path.resolve('screenshots', `${opt('out', 'proof')}.mp4`);
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', '30', '-i', path.join(outDir, 'frame_%04d.jpg'), '-i', path.join(outDir, 'sound.webm'),
+    '-vf', W > H ? 'scale=1280:-2' : 'scale=-2:1280', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '20', '-c:a', 'aac', '-b:a', '160k', '-shortest', mp4], { stdio: 'inherit' });
   console.log('video:', mp4);
 }

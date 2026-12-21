@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import witchUrl from '../assets/img/witch.webp?url';
 import depthUrl from '../assets/img/witch_depth.png?url';
 import { dotTexture } from './textures';
+import { loadPixels, loadTexture } from '../core/assets';
 
 export const WITCH_H = 1.62;
 const IW = 1020;
@@ -383,6 +384,9 @@ export class Witch {
   dim = 0;
   /** 0..1 suspense from the game (heartbeat): faster breath, trembling hands, leaning in. */
   tension = 0;
+  /** 0..1 she rises from her chair, larger and looming (big wins). */
+  stand = 0;
+  private standNow = 0;
   /** True while the player is choosing: she fidgets, glances around and smiles on her own. */
   idle = false;
   readonly width = WITCH_H * WITCH_ASPECT;
@@ -429,22 +433,17 @@ export class Witch {
   }
 
   constructor() {
-    const tex = new THREE.TextureLoader().load(witchUrl);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 8;
-    const depthTex = new THREE.TextureLoader().load(depthUrl);
-    depthTex.colorSpace = THREE.NoColorSpace;
+    const tex = loadTexture(witchUrl, 'room');
+    const depthTex = loadTexture(depthUrl, 'room', false, 1);
     // the same depth on the CPU, so glows and the speech bubble sit on her surface
-    const img = new Image();
-    img.onload = () => {
+    loadPixels(depthUrl, 'room', (img) => {
       const c = document.createElement('canvas');
       c.width = img.width;
       c.height = img.height;
       const g = c.getContext('2d', { willReadFrequently: true })!;
       g.drawImage(img, 0, 0);
       this.depthPx = { w: img.width, h: img.height, data: g.getImageData(0, 0, img.width, img.height).data };
-    };
-    img.src = depthUrl;
+    });
     const geo = new THREE.PlaneGeometry(this.width, WITCH_H, 68, 88);
     geo.translate(0, WITCH_H / 2, 0); // origin at the bottom edge
     this.mat = new THREE.ShaderMaterial({
@@ -779,8 +778,9 @@ export class Witch {
     (u.uGaze.value as THREE.Vector2).set(gx, gy);
 
     // leaning toward the player: a touch bigger and lower
-    this.rig.position.set(0, -lean * 0.025, lean * 0.07);
-    this.rig.scale.setScalar(1 + lean * 0.02);
+    this.standNow += (this.stand - this.standNow) * (1 - Math.exp(-dt * 3.2));
+    this.rig.position.set(0, -lean * 0.025 + this.standNow * 0.11, lean * 0.07);
+    this.rig.scale.setScalar(1 + lean * 0.02 + this.standNow * 0.07);
 
     const b = (0.93 + flicker * 0.05) * (1 - this.dim * 0.55);
     (u.uTint.value as THREE.Color).setRGB(b * 1.02, b * 0.97, b * 1.0);

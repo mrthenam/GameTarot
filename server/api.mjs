@@ -465,22 +465,35 @@ export function createApi(opts = {}) {
   }
 
   // Moving hosts: SEED_DATA (from scripts/export_seed.mjs) carries the old server's draws, players and
-  // won counts. It is applied once, and only while this server has no draws of its own.
+  // won counts. It is merged in once, next to whatever was already drawn here.
   if (process.env.SEED_DATA && !kvGet('seeded')) {
     try {
-      if (db.prepare('SELECT COUNT(*) AS n FROM draws').get().n) throw new Error('máy chủ này đã có lượt bốc');
       const seed = JSON.parse(gunzipSync(Buffer.from(process.env.SEED_DATA, 'base64')).toString('utf8'));
+      const mine = db.prepare('SELECT COUNT(*) AS n FROM draws').get().n;
       tx(() => {
+        // the old draws came first and keep their numbers; the ones made here move up behind them
+        // (through negative numbers, so no two rows share one on the way)
+        const shift = seed.draws.reduce((m, d) => Math.max(m, d.id), 0);
+        db.prepare('UPDATE draws SET id = -(id + ?)').run(shift);
+        db.prepare('UPDATE draws SET id = -id').run();
         const addDraw = db.prepare(`INSERT INTO draws (id, at, day, player, prize_id, prize_name, rarity, code, expires, redeemed_at, pity, test)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
         for (const d of seed.draws) addDraw.run(d.id, d.at, d.day, d.player, d.prize_id, d.prize_name, d.rarity, d.code, d.expires, d.redeemed_at, d.pity, d.test);
-        const addPlayer = db.prepare('INSERT INTO players (id, streak, draws, last) VALUES (?, ?, ?, ?)');
+        db.prepare("UPDATE sqlite_sequence SET seq = (SELECT MAX(id) FROM draws) WHERE name = 'draws'").run();
+        // someone who played on both: add up their draws, keep the streak of their latest one
+        const addPlayer = db.prepare(`INSERT INTO players (id, streak, draws, last) VALUES (?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET draws = draws + excluded.draws,
+            streak = CASE WHEN COALESCE(excluded.last, 0) > COALESCE(last, 0) THEN excluded.streak ELSE streak END,
+            last = MAX(COALESCE(last, 0), COALESCE(excluded.last, 0))`);
         for (const p of seed.players) addPlayer.run(p.id, p.streak, p.draws, p.last);
-        const setWon = db.prepare('UPDATE prizes SET won = ? WHERE id = ?');
-        for (const [id, won] of Object.entries(seed.won)) setWon.run(won, id);
+        const addWon = db.prepare('UPDATE prizes SET won = won + ? WHERE id = ?');
+        for (const [id, won] of Object.entries(seed.won)) if (won) addWon.run(won, id);
         kvSet('seeded', new Date().toISOString());
       });
-      log(`[tarot] Đã nhập dữ liệu cũ: ${seed.draws.length} lượt bốc, ${seed.players.length} người chơi`);
+      log(`[tarot] Đã nhập dữ liệu cũ: ${seed.draws.length} lượt bốc, ${seed.players.length} người chơi`
+        + (mine ? `; giữ nguyên ${mine} lượt đã bốc trên máy chủ này` : ''));
+      const over = db.prepare('SELECT name, won, quantity FROM prizes WHERE quantity IS NOT NULL AND won > quantity').all();
+      for (const p of over) log(`[tarot] Lưu ý: "${p.name}" đã phát ${p.won}/${p.quantity} giải sau khi gộp`);
     } catch (e) {
       log(`[tarot] Không nhập được dữ liệu cũ: ${e?.message || e}`);
     }

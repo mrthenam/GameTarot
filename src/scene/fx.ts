@@ -129,9 +129,13 @@ export class Particles {
     }
   }
 
+  private wasLive = true;
+
   update(dt: number) {
+    let live = false;
     for (let i = 0; i < this.max; i++) {
-      if (this.life[i] <= 0) {
+      if (this.life[i] > 0) live = true;
+      else {
         if (this.alpha[i] !== 0) {
           this.alpha[i] = 0;
           this.size[i] = 0;
@@ -157,6 +161,9 @@ export class Particles {
       this.alpha[i] = Math.min(1, t * 2.5) * Math.min(1, (1 - t) * 8);
       this.size[i] = this.baseSize[i] * (0.4 + 0.6 * t);
     }
+    // nothing alive: spare the upload, once the last ones have been cleared
+    if (!live && !this.wasLive) return;
+    this.wasLive = live;
     const g = this.points.geometry;
     g.attributes.position.needsUpdate = true;
     g.attributes.aColor.needsUpdate = true;
@@ -248,3 +255,101 @@ export function createMagicCircle(size = 1.4) {
 export function createRays(size = 1.8) {
   return additivePlane(raysTexture(), size);
 }
+
+/** A bolt of lightning: a jagged ribbon with two forks that flickers out in under half a second. */
+export class Lightning {
+  readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  private static readonly SEG = 26;
+  private static readonly FORK = 9;
+  private pos: Float32Array;
+  private color = new THREE.Color();
+  private from = new THREE.Vector3();
+  private to = new THREE.Vector3();
+  private life = 0;
+  private span = 1;
+  private redraw = 0;
+  private width = 0.012;
+
+  constructor() {
+    const quads = Lightning.SEG + Lightning.FORK * 2;
+    this.pos = new Float32Array(quads * 4 * 3);
+    const idx: number[] = [];
+    for (let q = 0; q < quads; q++) {
+      const a = q * 4;
+      idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
+    geo.setIndex(idx);
+    this.mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+      color: 0x000000, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, side: THREE.DoubleSide,
+    }));
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 18;
+    this.mesh.visible = false;
+  }
+
+  strike(from: THREE.Vector3, to: THREE.Vector3, color: THREE.Color, width = 0.012, dur = 0.42) {
+    this.from.copy(from);
+    this.to.copy(to);
+    this.color.copy(color);
+    this.width = width;
+    this.life = this.span = dur;
+    this.redraw = 0;
+    this.mesh.visible = true;
+  }
+
+  update(dt: number, camera: THREE.Camera) {
+    if (this.life <= 0) return;
+    this.life -= dt;
+    if (this.life <= 0) {
+      this.mesh.visible = false;
+      return;
+    }
+    const k = this.life / this.span;
+    // it stutters: bright, gone, bright again
+    const flick = k > 0.75 ? 1 : 0.35 + 0.65 * Math.abs(Math.sin(k * 23));
+    this.mesh.material.color.copy(this.color).lerp(WHITE, 0.45).multiplyScalar(7 * k * flick);
+    if ((this.redraw -= dt) <= 0) {
+      this.redraw = 0.055;
+      this.build(camera, 0.35 + 0.65 * k); // it thins out as it dies
+    }
+  }
+
+  private build(camera: THREE.Camera, thin: number) {
+    const view = camera.getWorldDirection(new THREE.Vector3());
+    const dir = this.to.clone().sub(this.from);
+    const len = dir.length();
+    const side = dir.clone().normalize().cross(view).normalize();
+    let q = 0;
+    const path = (a: THREE.Vector3, b: THREE.Vector3, n: number, wild: number, w: number): THREE.Vector3[] => {
+      const pts: THREE.Vector3[] = [];
+      let off = 0;
+      for (let i = 0; i <= n; i++) {
+        const t = i / n;
+        off = off * 0.72 + (Math.random() - 0.5) * wild;
+        pts.push(a.clone().lerp(b, t).addScaledVector(side, off * Math.sin(Math.PI * Math.min(1, t * 1.02))));
+      }
+      // pieces share their edges, so the bends stay closed
+      const across = pts.map((_, i) => pts[Math.min(n, i + 1)].clone().sub(pts[Math.max(0, i - 1)]).cross(view).normalize());
+      const v = new THREE.Vector3();
+      for (let i = 0; i < n; i++, q++) {
+        for (let c = 0; c < 4; c++) {
+          const j = i + (c >> 1);
+          v.copy(pts[j]).addScaledVector(across[j], w * (1 - (j / n) * 0.5) * (c % 2 ? -1 : 1));
+          this.pos.set([v.x, v.y, v.z], (q * 4 + c) * 3);
+        }
+      }
+      return pts;
+    };
+    const main = path(this.from, this.to, Lightning.SEG, len * 0.16, this.width * thin);
+    for (const at of [0.3, 0.55]) {
+      const a = main[Math.floor(at * Lightning.SEG)];
+      const s = Math.random() < 0.5 ? -1 : 1;
+      const b = a.clone().addScaledVector(dir, 0.26).addScaledVector(side, s * len * (0.16 + Math.random() * 0.14));
+      path(a, b, Lightning.FORK, len * 0.07, this.width * thin * 0.5);
+    }
+    this.mesh.geometry.attributes.position.needsUpdate = true;
+  }
+}
+const WHITE = new THREE.Color(1, 1, 1);

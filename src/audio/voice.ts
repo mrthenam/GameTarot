@@ -76,6 +76,20 @@ export class Voice {
     }
   }
 
+  /** Fetch and decode many lines quietly, a few at a time, so the picture never waits for them. */
+  async warm(texts: string[]) {
+    const todo = [...texts];
+    const lane = async () => {
+      for (let t = todo.shift(); t !== undefined; t = todo.shift()) {
+        this.preload(t);
+        const e = this.byText.get(t);
+        if (e && this.audio.ctx) await this.decode(e.id);
+        await new Promise((r) => setTimeout(r, 30));
+      }
+    };
+    await Promise.all([lane(), lane(), lane()]);
+  }
+
   private decode(id: string): Promise<Clip | null> {
     const ctx = this.audio.ctx;
     if (!ctx) return Promise.resolve(null);

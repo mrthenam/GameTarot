@@ -34,13 +34,20 @@ gy = cv2.Sobel(height, cv2.CV_32F, 0, 1, ksize=3)
 nx, ny, nz = -gx * strength, gy * strength, np.ones_like(height)
 ln = np.sqrt(nx * nx + ny * ny + nz * nz)
 normal = np.dstack([nz / ln, ny / ln, nx / ln])  # BGR order for OpenCV: B=z, G=y, R=x
-cv2.imwrite('src/assets/img/door_normal.webp', np.clip((normal * 0.5 + 0.5) * 255, 0, 255).astype(np.uint8), [cv2.IMWRITE_WEBP_QUALITY, 92])
+
+def save_small(name, img, scale, quality):
+    """The door is the first thing to download: relief needs far fewer pixels than the painting."""
+    small = cv2.resize(np.clip(img * 255, 0, 255).astype(np.uint8), None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    cv2.imwrite(f'src/assets/img/{name}.webp', small, [cv2.IMWRITE_WEBP_QUALITY, quality])
+
+
+save_small('door_normal', normal * 0.5 + 0.5, 0.75, 80)
 
 # material: gold is metallic and smoother, wood is rough and dielectric
 rough = 0.82 - 0.42 * gold
 metal = 0.75 * gold
 orm = np.dstack([metal, rough, np.ones_like(rough)])  # BGR: B=metal, G=rough, R=ao
-cv2.imwrite('src/assets/img/door_orm.webp', np.clip(orm * 255, 0, 255).astype(np.uint8), [cv2.IMWRITE_WEBP_QUALITY, 90])
+save_small('door_orm', orm, 0.5, 80)
 
 cv2.imwrite('src/assets/img/door_runes.webp', np.clip(np.dstack([runes] * 3) * 255, 0, 255).astype(np.uint8), [cv2.IMWRITE_WEBP_QUALITY, 90])
 print('door maps', (w, h), 'gold %.1f%%' % (gold.mean() * 100), 'runes %.1f%%' % (runes.mean() * 100))

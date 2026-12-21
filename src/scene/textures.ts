@@ -436,3 +436,49 @@ export function seamTexture(): THREE.Texture {
   g.putImageData(img, 0, 0);
   return tex(c);
 }
+
+/** The alchemical triangle of an element in a thin double ring (white, for additive drawing). */
+export function elementTexture(el: 'fire' | 'water' | 'air' | 'earth'): THREE.Texture {
+  const S = 256;
+  const [c, g] = canvas(S);
+  g.translate(S / 2, S / 2);
+  g.strokeStyle = 'white';
+  g.shadowColor = 'white';
+  g.shadowBlur = 9;
+  g.lineJoin = 'round';
+  g.lineWidth = 3;
+  for (const r of [112, 102]) { g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.stroke(); }
+  const up = el === 'fire' || el === 'air' ? 1 : -1;
+  g.lineWidth = 9;
+  g.beginPath();
+  g.moveTo(0, -78 * up);
+  g.lineTo(68, 42 * up);
+  g.lineTo(-68, 42 * up);
+  g.closePath();
+  g.stroke();
+  if (el === 'air' || el === 'earth') {
+    g.lineWidth = 7;
+    g.beginPath(); g.moveTo(-52, -14 * up); g.lineTo(52, -14 * up); g.stroke();
+  }
+  return tex(c, false);
+}
+
+/** A Roman numeral as if burnt into the card; redraw it with the returned function. */
+export function numeralTexture(): { texture: THREE.CanvasTexture; draw: (text: string) => void } {
+  const [c, g] = canvas(512, 192);
+  const texture = tex(c, false);
+  const draw = (text: string) => {
+    g.clearRect(0, 0, 512, 192);
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = 'white';
+    g.shadowColor = 'white';
+    let size = 132;
+    do g.font = `700 ${size}px "Cormorant Garamond", Georgia, serif`;
+    while (g.measureText(text).width > 430 && (size -= 6) > 40);
+    for (const blur of [16, 5]) { g.shadowBlur = blur; g.fillText(text, 256, 102); }
+    texture.needsUpdate = true;
+  };
+  draw('XVIII');
+  return { texture, draw };
+}

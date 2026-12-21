@@ -2,6 +2,7 @@
 // window.__w is the Witch; window.__ov maps uniform names to values forced after update().
 // ?zoom=face|body  ?still (freeze time)
 import * as THREE from 'three';
+import { startRoom } from './core/assets';
 import { Witch, WITCH_H } from './scene/witch';
 
 declare global {
@@ -21,6 +22,7 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color('#2a2238');
 const cam = new THREE.PerspectiveCamera(30, 1, 0.05, 20);
 const w = new Witch();
+startRoom();
 scene.add(w.group);
 window.__w = w;
 window.__ov = {};

@@ -1,6 +1,6 @@
 // Player progress: daily turns, pity meter, card collection and won gifts (localStorage).
 
-import { LUCKY_CARDS, TAROT } from '../data/tarot';
+import { LUCKY_CARDS, TAROT, type TarotCard } from '../data/tarot';
 import { RARITY, toPrize, type GameConfig, type Prize } from './config';
 
 export interface WalletItem {
@@ -78,9 +78,16 @@ export class GameState {
   private cfg: GameConfig;
   private listeners = new Set<() => void>();
 
+  /**
+   * The card the next draw will show, chosen ahead so its picture can be ready before the player
+   * picks. It says nothing about the prize; a big win swaps it for a "lucky" one.
+   */
+  nextCard: TarotCard;
+
   constructor(cfg: GameConfig) {
     this.cfg = cfg;
     this.data = this.load();
+    this.nextCard = this.chooseCard();
     // Test helpers, only in `npm run dev` (stripped from the production build).
     if (import.meta.env.DEV) {
       const params = new URLSearchParams(location.search);
@@ -110,6 +117,12 @@ export class GameState {
       /* storage blocked: play without persistence */
     }
     return this.fresh();
+  }
+
+  /** Cards not collected yet are favoured; `lucky` favours the ones that suit a big win. */
+  private chooseCard(lucky = 1): TarotCard {
+    const col = this.data.collection;
+    return weighted(TAROT, (c) => (col[c.id] ? 1 : 2.5) * (LUCKY_CARDS.includes(c.id) ? lucky : 1));
   }
 
   save() {
@@ -220,14 +233,9 @@ export class GameState {
   /** Card, collection, bonus turns and wallet: the same for both kinds of draw. */
   private finish(prize: Prize, pityTriggered: boolean, code: string | null, expires: number | null, at: number): DrawResult {
     const tier = RARITY[prize.rarity].tier;
-    // Choose the card: uncollected cards are favoured; big wins favour "lucky" cards.
     const col = this.data.collection;
     const forced = import.meta.env.DEV && this.forceCard !== null ? TAROT[this.forceCard] : undefined;
-    const card = forced ?? weighted(TAROT, (c) => {
-      let w = col[c.id] ? 1 : 2.5;
-      if (tier >= 2 && LUCKY_CARDS.includes(c.id)) w *= 4;
-      return w;
-    });
+    const card = forced ?? (tier >= 2 ? this.chooseCard(4) : this.nextCard);
     const newCard = !col[card.id];
     col[card.id] = (col[card.id] || 0) + 1;
 
@@ -246,6 +254,7 @@ export class GameState {
       expires,
     };
     if (prize.voucher) this.data.wallet.unshift(item);
+    this.nextCard = this.chooseCard();
     this.save();
     return { card, prize, item, newCard, pityTriggered };
   }
