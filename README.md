@@ -38,14 +38,16 @@ Mở `/admin.html`.
 - **Bộ quà theo kế hoạch (`prizePlan`):** khi `public/config.json` có giá trị `prizePlan` mới (khác lần trước), máy chủ thay toàn bộ danh sách quà bằng danh sách trong file và áp dụng `pityEvery` của file, đúng một lần lúc khởi động. Số đã trúng được giữ theo mã món. Đây là cách đưa một bảng phân bổ quà mới lên mọi máy chủ khi deploy. Sau đó, chỉnh sửa trên trang admin được giữ cho đến khi đổi `prizePlan` lần nữa.
 - **Đổi tên game theo kế hoạch (`brandPlan`):** tương tự, một giá trị `brandPlan` mới sẽ áp dụng `gameTitle`, `shopName`, `subtitle` của file đúng một lần. Hiện tại là "Tarot Ánh Trăng", tên quán "Thịnh Thế Vinh Hoa". Muốn đổi tiếp thì sửa trong admin, mục **Cài đặt**.
 
-Trang admin có thanh menu bên trái, thanh tìm nhanh mã quà ở trên, chế độ sáng/tối, và dùng được trên điện thoại.
+Trên máy tính, menu nằm bên trái; trên điện thoại và máy tính bảng, menu là thanh bốn mục ở dưới. Bấm vào tài khoản để đổi giao diện sáng/tối, đổi mật khẩu hoặc đăng xuất.
 
 | Trang | Làm được gì |
 |---|---|
-| Tổng quan | Số lượt bốc hôm nay (so với cùng giờ hôm qua), mã quà phát ra, tỉ lệ đổi quà, số người chơi. Biểu đồ lượt bốc 14 ngày (xem được dạng bảng), quà đã trúng theo món, kho quà còn lại kèm cảnh báo *Sắp hết* và *Hết quà*, mã quà mới nhất. Tự làm mới mỗi 30 giây. |
-| Quà & tỉ lệ | Bảng quà với tỉ lệ trúng, số còn lại, số hôm nay, công tắc bật/tắt. Bấm sửa hoặc *Thêm món quà* để mở khung bên phải: tên, mô tả, biểu tượng, độ hiếm, **tỉ lệ trúng (%)**, **tổng số giải**, **tối đa mỗi ngày**, cộng thêm lượt, phát mã, quà dự phòng. Có nút đặt lại "Đã trúng" khi bắt đầu đợt khuyến mại mới. |
-| Mã quà | Lọc *Tất cả / Chưa đổi / Đã đổi / Hết hạn*, tìm theo mã, phân trang. Bấm *Xác nhận đổi* khi giao quà; mã đã đổi hoặc hết hạn sẽ bị từ chối. |
-| Cài đặt | Tên cửa hàng, tên game, lượt bốc mỗi ngày, bảo đảm quà Hiếm sau N lượt, hạn dùng mã, tiền tố mã, lời dặn; đổi tài khoản và mật khẩu đăng nhập. |
+| Tổng quan | Ô *Cần chú ý* khi có món hết hoặc sắp hết (còn từ 10% trở xuống), bấm *Thêm số giải* là mở đúng món đó. Số liệu hôm nay: lượt bốc (so với cùng giờ hôm qua), khách chơi, mã đã phát, quà đã đổi. Biểu đồ lượt bốc 7, 14 hoặc 30 ngày, xem được dạng bảng. Ô đổi quà, mã vừa phát, kho quà xếp món còn ít lên trước. Tự cập nhật mỗi 30 giây mà không xóa mã đang gõ. |
+| Đổi quà | Nhập mã khách đưa (chỉ cần 6 ký tự cuối, không phân biệt hoa thường) để biết món quà và mã còn dùng được không, giao quà rồi bấm *Xác nhận đã giao quà*. Mã đã đổi, hết hạn hoặc không có đều báo rõ lý do. Bên dưới là mọi mã đã phát, lọc *Tất cả / Chưa đổi / Đã đổi / Hết hạn* kèm số lượng. |
+| Quà & tỉ lệ | Một câu tóm tắt "cứ 1.000 lượt bốc thì khoảng … lượt trúng quà". Bảng quà với tỉ lệ trúng, số còn lại, số trúng hôm nay, công tắc bật/tắt. Bấm *Sửa* hoặc *Thêm món quà* để mở khung bên phải: tên, **tổng số giải**, **tối đa mỗi ngày**, **tỉ lệ trúng (%)** kèm quy đổi "khoảng 1 trong … lượt", mô tả, hình, độ hiếm, cộng thêm lượt, phát mã, quà dự phòng. *Bắt đầu đợt mới* đưa số đã trúng về 0. |
+| Cài đặt | Cửa hàng, lượt chơi, mã quà; đổi tài khoản và mật khẩu đăng nhập. |
+
+Rời trang hoặc đóng khung khi chưa lưu thì trang admin hỏi lại trước.
 
 **Cách máy chủ bốc quà:**
 - Mỗi lượt, mỗi món có đúng xác suất bằng tỉ lệ đặt cho nó. Tổng tỉ lệ các món đang phát không được vượt 100%.
@@ -180,7 +182,8 @@ Máy chủ (`server/botguard.mjs`) và game (`src/core/guard.ts`) chặn bot, c�
   - quà dự phòng khi hết quà;
   - bốc quà và phát mã ngay trên máy chủ;
   - nhân viên tra và xác nhận đổi mã;
-  - thống kê lượt bốc;
+  - thống kê lượt bốc. Ngày đã qua chỉ đếm một lần rồi nhớ lại, vì máy chủ xử lý lần lượt từng việc và trang Tổng quan mở là đếm mỗi 30 giây. Đo ngày 21/12/2026 với 2 triệu lượt bốc: một lần cập nhật từ khoảng 1,8 giây còn khoảng 0,1 giây, nên người chơi không phải chờ;
+  - giao diện admin (`src/admin/`): màu và cỡ chữ khai báo ở đầu `admin.css` cho cả nền sáng và tối, chữ đạt độ tương phản 4,5:1, dùng được bằng bàn phím, nút trên màn hình cảm ứng cao ít nhất 44 px;
   - chuyển nhà: `SEED_DATA` (từ `scripts/export_seed.mjs`) gộp lượt bốc, người chơi và số giải đã phát của máy chủ cũ vào máy chủ mới một lần duy nhất, giữ nguyên các lượt đã có ở đó.
 
 ## Còn lại / gợi ý

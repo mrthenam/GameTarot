@@ -85,6 +85,7 @@ export function createApi(opts = {}) {
       pity INTEGER NOT NULL DEFAULT 0, test INTEGER NOT NULL DEFAULT 0
     );
     CREATE INDEX IF NOT EXISTS draws_day ON draws(day, prize_id);
+    CREATE INDEX IF NOT EXISTS draws_codes ON draws(at, id, test, redeemed_at, expires, code) WHERE code IS NOT NULL;
     CREATE TABLE IF NOT EXISTS players (id TEXT PRIMARY KEY, streak INTEGER NOT NULL DEFAULT 0, draws INTEGER NOT NULL DEFAULT 0, last INTEGER);
   `);
 
@@ -263,62 +264,69 @@ export function createApi(opts = {}) {
   }
 
   function adminState() {
-    const day = dayOf(Date.now());
-    const today = wonToday(day);
-    const one = (sql, ...a) => db.prepare(sql).get(...a).n;
+    const today = wonToday(dayOf(Date.now()));
     return {
       settings: settings(),
       prizes: prizeRows().map(toPrize).map((p) => ({ ...p, wonToday: today[p.id] ?? 0 })),
-      stats: {
-        draws: one('SELECT COUNT(*) AS n FROM draws WHERE test = 0'),
-        drawsToday: one('SELECT COUNT(*) AS n FROM draws WHERE test = 0 AND day = ?', day),
-        codes: one('SELECT COUNT(*) AS n FROM draws WHERE test = 0 AND code IS NOT NULL'),
-        redeemed: one('SELECT COUNT(*) AS n FROM draws WHERE test = 0 AND redeemed_at IS NOT NULL'),
-        players: one('SELECT COUNT(*) AS n FROM players'),
-      },
       account: { username: kvGet('admin_user') },
     };
   }
 
-  /** Dashboard numbers: daily series for the last `days` days plus totals and wins per prize. */
+  /** Draws per day and prize. Finished days never change, so they are counted once and kept: with two
+   *  million draws a full count takes over a second, and every player's draw would wait for it. */
+  const COUNT_DAYS = `SELECT day, prize_id AS id, prize_name AS name, rarity, COUNT(*) AS n, COUNT(code) AS codes FROM draws
+    WHERE test = 0 AND day`;
+  let past = { today: '', rows: [] };
+  function countByDay(today) {
+    if (past.today !== today) past = { today, rows: db.prepare(`${COUNT_DAYS} < ? GROUP BY day, prize_id`).all(today) };
+    return [...past.rows, ...db.prepare(`${COUNT_DAYS} = ? GROUP BY prize_id`).all(today)];
+  }
+
+  /** Dashboard numbers: daily series for the last `days` days, wins per prize, and today's totals. */
   function adminStats(days) {
     const now = Date.now();
     const today = dayOf(now);
-    const yesterday = dayOf(now - DAY_MS);
     const list = [];
     for (let i = days - 1; i >= 0; i--) list.push(dayOf(now - i * DAY_MS));
-    const from = list[0];
     const byDay = new Map(list.map((d) => [d, { day: d, draws: 0, codes: 0, redeemed: 0 }]));
-    for (const r of db.prepare(`SELECT day, COUNT(*) AS draws, COUNT(code) AS codes FROM draws
-      WHERE test = 0 AND day >= ? GROUP BY day`).all(from)) {
+    const byPrize = new Map();
+    let draws = 0;
+    for (const r of countByDay(today)) {
+      draws += r.n;
       const d = byDay.get(r.day);
-      if (d) Object.assign(d, { draws: r.draws, codes: r.codes });
+      if (!d) continue;
+      d.draws += r.n;
+      d.codes += r.codes;
+      const p = byPrize.get(r.id) ?? { id: r.id, name: r.name, rarity: r.rarity, count: 0 };
+      p.count += r.n;
+      byPrize.set(r.id, p);
     }
-    const since = new Date(`${from}T00:00:00`).getTime();
-    for (const r of db.prepare('SELECT redeemed_at FROM draws WHERE test = 0 AND redeemed_at >= ?').all(since)) {
+    const since = new Date(`${list[0]}T00:00:00`).getTime();
+    for (const r of db.prepare(`SELECT redeemed_at FROM ${CODES} WHERE code IS NOT NULL AND test = 0 AND redeemed_at >= ?`).all(since)) {
       const d = byDay.get(dayOf(r.redeemed_at));
       if (d) d.redeemed++;
     }
     const one = (sql, ...a) => db.prepare(sql).get(...a).n;
-    const byPrize = db.prepare(`SELECT prize_id AS id, prize_name AS name, rarity, COUNT(*) AS count FROM draws
-      WHERE test = 0 AND day >= ? GROUP BY prize_id ORDER BY count DESC`).all(from);
     return {
       days: [...byDay.values()],
-      byPrize,
+      byPrize: [...byPrize.values()].sort((a, b) => b.count - a.count),
       totals: {
-        draws: one('SELECT COUNT(*) AS n FROM draws WHERE test = 0'),
-        drawsToday: one('SELECT COUNT(*) AS n FROM draws WHERE test = 0 AND day = ?', today),
-        drawsYesterday: one('SELECT COUNT(*) AS n FROM draws WHERE test = 0 AND day = ?', yesterday),
-        drawsYesterdaySoFar: one('SELECT COUNT(*) AS n FROM draws WHERE test = 0 AND day = ? AND at <= ?', yesterday, now - DAY_MS),
-        codes: one('SELECT COUNT(*) AS n FROM draws WHERE test = 0 AND code IS NOT NULL'),
-        codesToday: one('SELECT COUNT(*) AS n FROM draws WHERE test = 0 AND code IS NOT NULL AND day = ?', today),
-        redeemed: one('SELECT COUNT(*) AS n FROM draws WHERE test = 0 AND redeemed_at IS NOT NULL'),
-        active: one('SELECT COUNT(*) AS n FROM draws WHERE test = 0 AND code IS NOT NULL AND redeemed_at IS NULL AND (expires IS NULL OR expires >= ?)', now),
-        expired: one('SELECT COUNT(*) AS n FROM draws WHERE test = 0 AND code IS NOT NULL AND redeemed_at IS NULL AND expires < ?', now),
+        draws,
+        drawsYesterdaySoFar: one('SELECT COUNT(*) AS n FROM draws WHERE test = 0 AND day = ? AND at <= ?', dayOf(now - DAY_MS), now - DAY_MS),
         players: one('SELECT COUNT(*) AS n FROM players'),
         playersToday: one('SELECT COUNT(DISTINCT player) AS n FROM draws WHERE test = 0 AND day = ?', today),
       },
     };
+  }
+
+  // Left to itself SQLite picks the unique index on `code` and then looks up every row, ten times slower.
+  const CODES = 'draws INDEXED BY draws_codes';
+  /** How many codes are in each state; test codes are left out. */
+  function codeCounts() {
+    const now = Date.now();
+    const r = db.prepare(`SELECT COUNT(*) AS n, COUNT(redeemed_at) AS redeemed,
+      COALESCE(SUM(redeemed_at IS NULL AND expires < ?), 0) AS expired FROM ${CODES} WHERE code IS NOT NULL AND test = 0`).get(now);
+    return { all: r.n, active: r.n - r.redeemed - r.expired, redeemed: r.redeemed, expired: r.expired };
   }
 
   /** Codes list with a status filter, search and paging. */
@@ -339,9 +347,9 @@ export function createApi(opts = {}) {
       args.push(now);
     }
     const w = where.join(' AND ');
-    const total = db.prepare(`SELECT COUNT(*) AS n FROM draws WHERE ${w}`).get(...args).n;
-    const rows = db.prepare(`SELECT * FROM draws WHERE ${w} ORDER BY at DESC, id DESC LIMIT ? OFFSET ?`).all(...args, limit, offset);
-    return { draws: rows.map(drawRow), total };
+    const total = db.prepare(`SELECT COUNT(*) AS n FROM ${CODES} WHERE ${w}`).get(...args).n;
+    const rows = db.prepare(`SELECT * FROM ${CODES} WHERE ${w} ORDER BY at DESC, id DESC LIMIT ? OFFSET ?`).all(...args, limit, offset);
+    return { draws: rows.map(drawRow), total, counts: codeCounts() };
   }
 
   const intOrNull = (v, min) => {

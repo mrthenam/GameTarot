@@ -1,20 +1,17 @@
 // Small UI kit for the admin: icons, formatting, toasts, confirm dialog, drawer, shared tooltip.
 import {
-  createElement, LayoutDashboard, Gift, TicketCheck, Settings, Moon, Sun, Menu, Search, LogOut, ExternalLink, Plus,
-  Pencil, Trash2, RotateCcw, Sparkles, Ticket, Users, Percent, ChevronLeft, ChevronRight, X, Check, CircleCheck,
-  CircleAlert, TriangleAlert, Eye, EyeOff, KeyRound, Store, Table2, ChartColumn, Package, RefreshCw, Dices, Clock,
-  ShieldCheck, CircleX, Hourglass, Inbox, Lock, ArrowUp, ArrowDown, Minus, UserRound, type IconNode,
+  createElement, LayoutDashboard, Gift, TicketCheck, Settings, Moon, Sun, LogOut, Plus, Pencil, Trash2, RotateCcw,
+  Sparkles, Ticket, ChevronLeft, ChevronRight, X, Check, CircleCheck, CircleAlert, TriangleAlert, Eye, EyeOff,
+  KeyRound, Table2, ChartColumn, RefreshCw, Clock, CircleX, Inbox, Lock, ArrowUp, ArrowDown, UserRound, type IconNode,
 } from 'lucide';
-import type { Rarity } from './api';
+import type { Prize, Rarity } from './api';
 
 const ICONS = {
-  dashboard: LayoutDashboard, gift: Gift, ticketCheck: TicketCheck, settings: Settings, moon: Moon, sun: Sun, menu: Menu,
-  search: Search, logout: LogOut, external: ExternalLink, plus: Plus, edit: Pencil, trash: Trash2, reset: RotateCcw,
-  sparkles: Sparkles, ticket: Ticket, users: Users, percent: Percent, left: ChevronLeft, right: ChevronRight, x: X,
-  check: Check, ok: CircleCheck, alert: CircleAlert, warn: TriangleAlert, eye: Eye, eyeOff: EyeOff, key: KeyRound,
-  store: Store, table: Table2, chart: ChartColumn, package: Package, refresh: RefreshCw, dice: Dices, clock: Clock,
-  shield: ShieldCheck, fail: CircleX, hourglass: Hourglass, inbox: Inbox, lock: Lock, up: ArrowUp, down: ArrowDown,
-  minus: Minus, user: UserRound,
+  dashboard: LayoutDashboard, gift: Gift, ticketCheck: TicketCheck, settings: Settings, moon: Moon, sun: Sun,
+  logout: LogOut, plus: Plus, edit: Pencil, trash: Trash2, reset: RotateCcw, sparkles: Sparkles, ticket: Ticket,
+  left: ChevronLeft, right: ChevronRight, x: X, check: Check, ok: CircleCheck, alert: CircleAlert,
+  warn: TriangleAlert, eye: Eye, eyeOff: EyeOff, key: KeyRound, table: Table2, chart: ChartColumn, refresh: RefreshCw,
+  clock: Clock, fail: CircleX, inbox: Inbox, lock: Lock, up: ArrowUp, down: ArrowDown, user: UserRound,
 } satisfies Record<string, IconNode>;
 export type IconName = keyof typeof ICONS;
 
@@ -55,6 +52,8 @@ export function when(ms: number, withYear = false) {
   const d = new Date(ms);
   return `${p2(d.getDate())}/${p2(d.getMonth() + 1)}${withYear ? `/${d.getFullYear()}` : ''} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
 }
+/** 14:05 for today, 16/11 for another day. */
+export const clock = (ms: number) => (new Date(ms).toDateString() === new Date().toDateString() ? when(ms).slice(6) : when(ms).slice(0, 5));
 export function dayLabel(day: string, long = false) {
   const [y, m, d] = day.split('-').map(Number);
   const dt = new Date(y, m - 1, d);
@@ -71,6 +70,22 @@ export function codeStatus(d: { code: string | null; redeemedAt: number | null; 
   return { key: 'active', html: `<span class="badge b-success">${icon('ticket', 13)}Chưa đổi</span>` };
 }
 
+/** What is left of a prize, with the cell that shows it. `alert`: being given out, and gone or nearly. */
+export function stockOf(p: Prize) {
+  const left = p.quantity === null ? null : Math.max(0, p.quantity - p.won);
+  const ratio = left === null ? 1 : p.quantity ? left / p.quantity : 0;
+  const out = left === 0;
+  const low = !out && left !== null && ratio <= 0.1;
+  const capped = !out && p.dailyLimit !== null && (p.wonToday ?? 0) >= p.dailyLimit;
+  const html = left === null ? '<span class="muted">Không giới hạn</span>' : `<div class="stock">
+    <div class="stock-line"><span class="num"><b>${fmt(left)}</b> / ${fmt(p.quantity ?? 0)}</span>${out ? '<span class="badge b-danger">Hết</span>' : low ? '<span class="badge b-warning">Sắp hết</span>' : ''}</div>
+    <div class="bar ${out || low ? 'low' : ''}"><i style="width:${ratio * 100}%"></i></div></div>`;
+  return { left, ratio, out, low, capped, alert: p.active && (out || low), html };
+}
+
+/** Grey blocks in the shape of what is loading. */
+export const skeleton = (rows: number, height: number) => `<div class="skels" aria-hidden="true">${`<div class="skel" style="height:${height}px"></div>`.repeat(rows)}</div>`;
+
 // ---------------------------------------------------------------- toasts
 let toastBox: HTMLElement | null = null;
 export function toast(msg: string, kind: 'ok' | 'error' = 'ok') {
@@ -83,76 +98,88 @@ export function toast(msg: string, kind: 'ok' | 'error' = 'ok') {
   const t = document.createElement('div');
   t.className = `toast ${kind === 'error' ? 'error' : ''}`;
   t.innerHTML = `${icon(kind === 'error' ? 'alert' : 'ok', 18)}<span>${esc(msg)}</span>`;
-  toastBox.append(t);
-  setTimeout(() => t.remove(), kind === 'error' ? 4500 : 2600);
+  toastBox.replaceChildren(t); // one at a time, the latest
+  setTimeout(() => t.remove(), kind === 'error' ? 6000 : 3000);
 }
 
-// ---------------------------------------------------------------- confirm dialog
-export function confirmDialog(opts: { title: string; body: string; ok: string; danger?: boolean; tone?: 'warning' | 'primary' }): Promise<boolean> {
+// ---------------------------------------------------------------- overlays
+/** Open overlays, top one last: Escape closes the top one only. */
+const overlays: (() => void)[] = [];
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') overlays[overlays.length - 1]?.();
+});
+
+/** Show an overlay: the page behind can't be reached until it closes, then focus goes back where it was. */
+function openOverlay(wrap: HTMLElement, onEscape: () => void) {
+  const back = document.activeElement as HTMLElement | null;
+  const behind = ([...document.body.children] as HTMLElement[]).filter((el) => !el.inert && el !== toastBox);
+  behind.forEach((el) => (el.inert = true));
+  document.body.append(wrap);
+  document.documentElement.style.overflow = 'hidden';
+  overlays.push(onEscape);
+  return () => {
+    wrap.remove();
+    overlays.splice(overlays.indexOf(onEscape), 1);
+    behind.forEach((el) => (el.inert = false));
+    if (!overlays.length) document.documentElement.style.overflow = '';
+    (back?.isConnected ? back : document.getElementById('view'))?.focus({ preventScroll: true });
+  };
+}
+
+export function confirmDialog(opts: { title: string; body: string; ok: string; cancel?: string; danger?: boolean }): Promise<boolean> {
   return new Promise((resolve) => {
     const wrap = document.createElement('div');
     wrap.className = 'modal-wrap';
-    const tone = opts.danger ? 'tone-warning' : opts.tone === 'warning' ? 'tone-warning' : 'tone-primary';
     wrap.innerHTML = `
       <div class="backdrop"></div>
-      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="mdl-title">
-        <div class="kpi-icon ${tone}">${icon(opts.danger ? 'warn' : 'alert', 22)}</div>
+      <div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="mdl-title" aria-describedby="mdl-body">
         <h3 id="mdl-title">${esc(opts.title)}</h3>
-        <p>${opts.body}</p>
+        <div class="modal-body" id="mdl-body">${opts.body}</div>
         <div class="modal-actions">
-          <button class="btn" data-x="cancel">Hủy</button>
+          <button class="btn" data-x="cancel">${esc(opts.cancel ?? 'Hủy')}</button>
           <button class="btn ${opts.danger ? 'danger' : 'primary'}" data-x="ok">${esc(opts.ok)}</button>
         </div>
       </div>`;
-    const close = (v: boolean) => {
-      wrap.remove();
-      document.removeEventListener('keydown', onKey);
+    const done = (v: boolean) => {
+      hide();
       resolve(v);
     };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') close(false);
-    };
+    const hide = openOverlay(wrap, () => done(false));
     wrap.addEventListener('click', (e) => {
       const t = e.target as HTMLElement;
-      if (t.classList.contains('backdrop') || t.closest('[data-x=cancel]')) close(false);
-      else if (t.closest('[data-x=ok]')) close(true);
+      if (t.classList.contains('backdrop') || t.closest('[data-x=cancel]')) done(false);
+      else if (t.closest('[data-x=ok]')) done(true);
     });
-    document.addEventListener('keydown', onKey);
-    document.body.append(wrap);
-    wrap.querySelector<HTMLButtonElement>('[data-x=ok]')?.focus();
+    // a dangerous choice should not be one stray Enter away
+    wrap.querySelector<HTMLButtonElement>(`[data-x=${opts.danger ? 'cancel' : 'ok'}]`)!.focus();
   });
 }
 
-// ---------------------------------------------------------------- drawer
 export interface Drawer {
   el: HTMLElement;
   body: HTMLElement;
   close: () => void;
 }
-export function openDrawer(title: string, bodyHtml: string, footHtml: string, onClose?: () => void): Drawer {
+/** `unsaved` tells whether closing would lose edits; then the drawer asks before it closes. */
+export function openDrawer(title: string, bodyHtml: string, footHtml: string, unsaved: () => boolean = () => false): Drawer {
   const wrap = document.createElement('div');
   wrap.className = 'drawer-wrap';
   wrap.innerHTML = `
     <div class="backdrop"></div>
-    <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="drw-title">
-      <div class="drawer-head"><h2 id="drw-title">${esc(title)}</h2><button class="icon-btn" data-x="close" aria-label="Đóng">${icon('x')}</button></div>
+    <div class="drawer" role="dialog" aria-modal="true" aria-labelledby="drw-title">
+      <div class="drawer-head"><h2 id="drw-title">${esc(title)}</h2><button class="icon-btn" data-x="close" aria-label="Đóng">${icon('x', 20)}</button></div>
       <div class="drawer-body">${bodyHtml}</div>
       <div class="drawer-foot">${footHtml}</div>
-    </aside>`;
-  const close = () => {
-    wrap.remove();
-    document.removeEventListener('keydown', onKey);
-    onClose?.();
+    </div>`;
+  const ask = async () => {
+    if (unsaved() && !(await confirmDialog({ title: 'Bỏ các thay đổi?', body: 'Bạn có thay đổi chưa lưu.', ok: 'Bỏ thay đổi', cancel: 'Sửa tiếp', danger: true }))) return;
+    close();
   };
-  const onKey = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') close();
-  };
+  const close = openOverlay(wrap, () => void ask());
   wrap.addEventListener('click', (e) => {
     const t = e.target as HTMLElement;
-    if (t.classList.contains('backdrop') || t.closest('[data-x=close]')) close();
+    if (t.classList.contains('backdrop') || t.closest('[data-x=close]')) void ask();
   });
-  document.addEventListener('keydown', onKey);
-  document.body.append(wrap);
   return { el: wrap, body: wrap.querySelector('.drawer-body')!, close };
 }
 

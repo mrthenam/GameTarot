@@ -33,7 +33,6 @@ export interface Settings {
 export interface AdminState {
   settings: Settings;
   prizes: Prize[];
-  stats: { draws: number; drawsToday: number; codes: number; redeemed: number; players: number };
   account: { username: string };
 }
 
@@ -55,15 +54,8 @@ export interface Stats {
   byPrize: { id: string; name: string; rarity: Rarity; count: number }[];
   totals: {
     draws: number;
-    drawsToday: number;
-    drawsYesterday: number;
     /** Yesterday's draws up to the same time of day as now. */
     drawsYesterdaySoFar: number;
-    codes: number;
-    codesToday: number;
-    redeemed: number;
-    active: number;
-    expired: number;
     players: number;
     playersToday: number;
   };

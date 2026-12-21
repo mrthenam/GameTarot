@@ -2,10 +2,19 @@
 <html lang="vi">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex, noai, noimageai" />
 <link rel="icon" type="image/webp" href="/src/assets/icons/crystal.webp" />
 <title>Quản trị quà · Tarot Ánh Trăng</title>
+<script>
+  // the saved theme, or the device's, before anything is painted
+  (function () {
+    var t = null;
+    try { t = localStorage.getItem('tarot-admin-theme'); } catch (e) {}
+    if (t !== 'dark' && t !== 'light') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    document.documentElement.dataset.theme = t;
+  })();
+</script>
 </head>
 <body>
 <div id="app"></div>

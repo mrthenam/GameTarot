@@ -1,12 +1,13 @@
-// Hand-rolled SVG/HTML charts for the dashboard: a daily column chart and horizontal bars.
-// One series each (named by the card title), recessive grid, 4px rounded data-ends on the baseline,
-// per-bar hover tooltip, and a table view for screen readers and anyone who prefers numbers.
+// Hand-rolled SVG column chart for the dashboard. One series (named by the card title), recessive grid,
+// 4px rounded data-ends on the baseline, tooltip by pointer or arrow keys, and a table view of the
+// same numbers. Today's column is drawn lighter: the day is not over yet.
 import { esc, fmt, hideTip, showTip } from './ui';
 
 export interface Column {
   label: string; // short axis label
   title: string; // tooltip heading
   value: number;
+  today?: boolean;
   rows: [string, string][]; // tooltip lines
 }
 
@@ -26,55 +27,69 @@ function topRounded(x: number, y: number, w: number, h: number) {
 /** Column chart that re-renders on resize. Returns a cleanup function. */
 export function columnChart(host: HTMLElement, cols: Column[], ariaLabel: string, height = 260): () => void {
   host.classList.add('chart');
+  let picked = -1;
+  let drawnAt = 0;
   const draw = () => {
+    if (!host.clientWidth || host.clientWidth === drawnAt) return;
+    drawnAt = host.clientWidth;
+    const focused = host.contains(document.activeElement);
     const W = Math.max(280, host.clientWidth);
     const H = height;
-    const padL = 34, padR = 6, padT = 10, padB = 26;
-    const plotW = W - padL - padR;
-    const plotH = H - padT - padB;
     const top = Math.max(0, ...cols.map((c) => c.value));
     const step = niceStep(top);
     const max = step * Math.max(1, Math.ceil(top / step));
+    const padL = 14 + fmt(max).length * 7.5, padR = 4, padT = 20, padB = 28;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
     const band = plotW / cols.length;
-    const bw = Math.max(6, Math.min(30, band * 0.58));
-    const every = Math.max(1, Math.ceil(cols.length / Math.floor(plotW / 46)));
-    const ticks: number[] = [];
-    for (let v = 0; v <= max + 1e-9; v += step) ticks.push(v);
-    let s = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${esc(ariaLabel)}">`;
-    s += '<g class="axis">';
-    for (const t of ticks) {
-      const y = padT + plotH - (t / max) * plotH;
-      s += `<line class="grid-line" x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}"></line>`;
-      s += `<text x="${padL - 8}" y="${y + 4}" text-anchor="end">${fmt(t)}</text>`;
+    const bw = Math.max(4, Math.min(34, band * 0.62));
+    const every = Math.max(1, Math.ceil(cols.length / Math.floor(plotW / 50)));
+    const last = cols.length - 1;
+    const best = cols.reduce((m, c, i) => (c.value > cols[m].value ? i : m), 0);
+    let s = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" tabindex="0" aria-label="${esc(ariaLabel)}"><g class="axis">`;
+    for (let v = 0; v <= max + 1e-9; v += step) {
+      const y = padT + plotH - (v / max) * plotH;
+      s += `<line class="grid-line" x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}"></line><text x="${padL - 9}" y="${y + 4}" text-anchor="end">${fmt(v)}</text>`;
     }
     cols.forEach((c, i) => {
-      if (i % every !== 0 && i !== cols.length - 1) return;
+      // counted back from today, so the last label is always there and never touches its neighbour
+      if ((last - i) % every !== 0) return;
       const x = padL + band * i + band / 2;
-      s += `<text x="${x}" y="${H - 6}" text-anchor="middle">${esc(c.label)}</text>`;
+      s += c.today ? `<text class="now" x="${Math.min(x, W - 27)}" y="${H - 7}" text-anchor="middle">${band * every < 60 ? 'Nay' : 'Hôm nay'}</text>` : `<text x="${x}" y="${H - 7}" text-anchor="middle">${esc(c.label)}</text>`;
     });
     s += '</g><g>';
     cols.forEach((c, i) => {
-      const x = padL + band * i + (band - bw) / 2;
       const h = (c.value / max) * plotH;
-      s += `<rect class="hit" data-i="${i}" x="${padL + band * i}" y="${padT}" width="${band}" height="${plotH}"></rect>`;
-      if (h > 0) s += `<path class="bar-mark" data-i="${i}" d="${topRounded(x, padT + plotH - h, bw, h)}"></path>`;
+      if (h > 0) s += `<path class="bar-mark ${c.today ? 'part' : ''}" data-i="${i}" d="${topRounded(padL + band * i + (band - bw) / 2, padT + plotH - h, bw, h)}"></path>`;
     });
-    s += '</g></svg>';
-    host.innerHTML = s;
+    // direct labels only where the eye goes: the best day and today
+    for (const i of new Set([best, last])) if (cols[i].value > 0) s += `<text class="value" x="${padL + band * i + band / 2}" y="${padT + plotH - (cols[i].value / max) * plotH - 7}" text-anchor="middle">${fmt(cols[i].value)}</text>`;
+    if (top === 0) s += `<text class="none" x="${padL + plotW / 2}" y="${padT + plotH / 2}" text-anchor="middle">Chưa có số liệu trong những ngày này</text>`;
+    host.innerHTML = `${s}</g><rect class="hit" x="${padL}" y="0" width="${plotW}" height="${H}"></rect></svg>`;
+
     const svg = host.querySelector('svg')!;
+    const pick = (i: number) => {
+      picked = i;
+      svg.classList.toggle('picking', i >= 0);
+      host.querySelectorAll<SVGElement>('.bar-mark').forEach((b) => b.classList.toggle('hover', b.dataset.i === String(i)));
+      if (i < 0) return hideTip(host);
+      const c = cols[i];
+      const k = svg.getBoundingClientRect().width / W;
+      showTip(host, (padL + band * i + band / 2) * k, padT + plotH - (c.value / max) * plotH, `<b>${esc(c.title)}</b>${c.rows.map(([n, v]) => `<div><span>${esc(n)}</span><span>${esc(v)}</span></div>`).join('')}`);
+    };
+    if (focused) svg.focus({ preventScroll: true });
+    if (picked >= 0) pick(picked);
     svg.addEventListener('pointermove', (e) => {
       const r = svg.getBoundingClientRect();
-      const i = Math.min(cols.length - 1, Math.max(0, Math.floor(((e.clientX - r.left) * (W / r.width) - padL) / band)));
-      const c = cols[i];
-      host.querySelectorAll('.bar-mark').forEach((b) => b.classList.toggle('hover', (b as SVGElement).dataset.i === String(i)));
-      const h = (c.value / max) * plotH;
-      const px = (padL + band * i + band / 2) * (r.width / W);
-      const py = (padT + plotH - h) * (r.height / H);
-      showTip(host, px, py, `<b>${esc(c.title)}</b>${c.rows.map(([k, v]) => `<div><span>${esc(k)}</span><span>${esc(v)}</span></div>`).join('')}`);
+      pick(Math.min(last, Math.max(0, Math.floor(((e.clientX - r.left) * (W / r.width) - padL) / band))));
     });
-    svg.addEventListener('pointerleave', () => {
-      hideTip(host);
-      host.querySelectorAll('.bar-mark.hover').forEach((b) => b.classList.remove('hover'));
+    svg.addEventListener('pointerleave', () => pick(-1));
+    svg.addEventListener('blur', () => pick(-1));
+    svg.addEventListener('keydown', (e) => {
+      const to = { ArrowLeft: picked < 0 ? last : picked - 1, ArrowRight: picked < 0 ? 0 : picked + 1, Home: 0, End: last, Escape: -1 }[e.key];
+      if (to === undefined) return;
+      e.preventDefault();
+      pick(e.key === 'Escape' ? -1 : Math.min(last, Math.max(0, to)));
     });
   };
   draw();
@@ -85,20 +100,8 @@ export function columnChart(host: HTMLElement, cols: Column[], ariaLabel: string
 
 /** Plain table of the same columns (the chart's table view). */
 export function columnTable(cols: Column[], headers: string[]) {
-  return `<div class="table-wrap"><table class="table">
+  return `<table class="table">
     <thead><tr>${headers.map((h, i) => `<th class="${i ? 'right' : ''}">${esc(h)}</th>`).join('')}</tr></thead>
     <tbody>${cols.map((c) => `<tr><td>${esc(c.title)}</td>${c.rows.map(([, v]) => `<td class="right num">${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody>
-  </table></div>`;
-}
-
-/** Horizontal bars with direct labels: name, value and share. */
-export function hbars(items: { name: string; dot?: string; value: number }[], unit: string) {
-  const total = items.reduce((s, i) => s + i.value, 0) || 1;
-  const max = Math.max(1, ...items.map((i) => i.value));
-  return `<div class="hbars">${items.map((i) => `
-    <div class="hbar" title="${esc(i.name)}: ${fmt(i.value)} ${esc(unit)}">
-      <div class="hbar-name">${i.dot ? `<span class="dot ${i.dot}"></span>` : ''}<span>${esc(i.name)}</span></div>
-      <div class="hbar-val"><b>${fmt(i.value)}</b> · ${fmt((i.value / total) * 100, 1)}%</div>
-      <div class="hbar-track"><i style="width:${(i.value / max) * 100}%"></i></div>
-    </div>`).join('')}</div>`;
+  </table>`;
 }

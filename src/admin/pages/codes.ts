@@ -1,122 +1,117 @@
-// Mã quà: status filter, search, paging, redeem.
+// Đổi quà: the gift counter, then every code with a status filter, paging and a confirm button per row.
 import { api, type Draw } from '../api';
-import { codeStatus, confirmDialog, esc, fmt, icon, prizeIconUrl, toast, when } from '../ui';
+import { codeStatus, confirmDialog, esc, fmt, icon, prizeIconUrl, skeleton, toast, when } from '../ui';
+import { redeemBox } from '../redeem';
 import type { Ctx } from '../main';
 
 const PAGE = 20;
-const FILTERS: [string, string][] = [['all', 'Tất cả'], ['active', 'Chưa đổi'], ['redeemed', 'Đã đổi'], ['expired', 'Hết hạn']];
+type Counts = { all: number; active: number; redeemed: number; expired: number };
+const FILTERS: [keyof Counts, string][] = [['all', 'Tất cả'], ['active', 'Chưa đổi'], ['redeemed', 'Đã đổi'], ['expired', 'Hết hạn']];
 
 export function renderCodes(view: HTMLElement, ctx: Ctx, params: URLSearchParams) {
-  let status = params.get('status') ?? 'all';
-  let q = (params.get('q') ?? '').toUpperCase();
+  let status: keyof Counts = 'all';
   let page = 0;
   let total = 0;
   let rows: Draw[] = [];
-  let loading = true;
+  let counts: Counts | null = null;
 
-  const iconOf = (id: string) => ctx.state.prizes.find((p) => p.id === id)?.icon ?? 'giftbox';
+  view.innerHTML = `
+    <section class="card">
+      <div class="card-body counter">
+        <div id="counter"></div>
+        <ol class="steps">
+          <li><span>Khách mở <b>Túi quà</b> trong game và đưa mã cho bạn xem.</span></li>
+          <li><span>Nhập mã rồi bấm <b>Kiểm tra</b> để biết món quà và mã còn dùng được không.</span></li>
+          <li><span>Giao quà cho khách, rồi bấm <b>Xác nhận đã giao quà</b>.</span></li>
+        </ol>
+      </div>
+    </section>
+    <section class="card" style="margin-top:20px">
+      <div class="card-head"><h2>Tất cả mã quà</h2><div class="seg" role="group" aria-label="Lọc theo trạng thái"></div></div>
+      <div class="card-body flush" id="codes" aria-live="polite">${skeleton(6, 48)}</div>
+      <div class="card-foot" id="codes-foot" hidden></div>
+    </section>`;
+  const $ = <T extends HTMLElement>(q: string) => view.querySelector<T>(q)!;
+  const iconOf = (id: string) => prizeIconUrl(ctx.state.prizes.find((p) => p.id === id)?.icon ?? 'giftbox');
 
+  const drawFilters = () => {
+    $('.seg').innerHTML = FILTERS.map(([k, label]) => `<button data-status="${k}" aria-pressed="${k === status}">${label}${counts ? ` <em>${fmt(counts[k])}</em>` : ''}</button>`).join('');
+  };
   const pager = () => {
     const pages = Math.max(1, Math.ceil(total / PAGE));
+    if (pages === 1) return '';
     const nums: (number | '…')[] = [];
     for (let i = 0; i < pages; i++) {
       if (i === 0 || i === pages - 1 || Math.abs(i - page) <= 1) nums.push(i);
       else if (nums[nums.length - 1] !== '…') nums.push('…');
     }
-    return `<div class="pager" role="navigation" aria-label="Phân trang">
-      <button data-page="${page - 1}" ${page === 0 ? 'disabled' : ''} aria-label="Trang trước">${icon('left', 16)}</button>
-      ${nums.map((n) => (n === '…' ? '<span class="muted" style="padding:0 4px">…</span>' : `<button data-page="${n}" class="${n === page ? 'on' : ''}" ${n === page ? 'aria-current="page"' : ''}>${n + 1}</button>`)).join('')}
-      <button data-page="${page + 1}" ${page >= pages - 1 ? 'disabled' : ''} aria-label="Trang sau">${icon('right', 16)}</button>
-    </div>`;
+    return `<nav class="pager" aria-label="Phân trang">
+      <button data-page="${page - 1}" ${page === 0 ? 'disabled' : ''} aria-label="Trang trước">${icon('left', 18)}</button>
+      ${nums.map((n) => (n === '…' ? '<span>…</span>' : `<button data-page="${n}" ${n === page ? 'aria-current="page"' : ''} aria-label="Trang ${n + 1}">${fmt(n + 1)}</button>`)).join('')}
+      <button data-page="${page + 1}" ${page >= pages - 1 ? 'disabled' : ''} aria-label="Trang sau">${icon('right', 18)}</button></nav>`;
   };
-
   const draw = () => {
-    const from = total ? page * PAGE + 1 : 0;
-    const to = Math.min(total, (page + 1) * PAGE);
-    view.innerHTML = `
-      <section class="card">
-        <div class="card-head">
-          <div class="seg" role="tablist" aria-label="Lọc theo trạng thái">
-            ${FILTERS.map(([k, label]) => `<button data-status="${k}" class="${k === status ? 'on' : ''}" aria-pressed="${k === status}">${label}</button>`).join('')}
-          </div>
-          <form id="code-search" class="top-search" style="width:min(320px,100%)" role="search">
-            ${icon('search', 16)}<input class="input mono" name="q" value="${esc(q)}" placeholder="Tìm mã, VD: TAROT-7KQ2XM" autocomplete="off" aria-label="Tìm mã quà">
-          </form>
-        </div>
-        <div class="card-body flush">
-          ${loading ? '<div class="empty">Đang tải…</div>' : rows.length ? `<div class="table-wrap"><table class="table stack-sm">
-            <thead><tr><th>Mã quà</th><th>Món quà</th><th>Lúc trúng</th><th>Hạn dùng</th><th>Trạng thái</th><th class="right">Thao tác</th></tr></thead>
-            <tbody>${rows.map((d) => {
-              const st = codeStatus(d);
-              return `<tr>
-                <td class="cell-main"><b class="mono">${esc(d.code)}</b>${d.test ? ' <span class="badge b-muted">thử</span>' : ''}${d.pity ? ` <span class="badge b-primary" title="Trúng nhờ bảo đảm quà Hiếm">${icon('shield', 13)}bảo đảm</span>` : ''}</td>
-                <td data-label="Món quà"><span style="display:inline-flex;align-items:center;gap:8px"><img src="${prizeIconUrl(iconOf(d.prizeId))}" alt="" width="24" height="24"><span><span class="dot ${d.rarity}"></span> ${esc(d.prizeName)}</span></span></td>
-                <td data-label="Lúc trúng" class="num">${when(d.at, true)}</td>
-                <td data-label="Hạn dùng" class="num ${st.key === 'expired' ? '' : 'muted'}">${d.expires ? when(d.expires, true) : 'Không hết hạn'}</td>
-                <td data-label="Trạng thái">${st.html}${d.redeemedAt ? `<div class="hint">${when(d.redeemedAt)}</div>` : ''}</td>
-                <td class="right">${st.key === 'active' ? `<button class="btn sm soft" data-redeem="${esc(d.code)}">${icon('check', 15)}Xác nhận đổi</button>` : ''}</td>
-              </tr>`;
-            }).join('')}</tbody></table></div>`
-            : `<div class="empty"><div class="kpi-icon tone-info">${icon(q ? 'search' : 'inbox', 22)}</div><b>${q ? `Không tìm thấy mã “${esc(q)}”` : 'Chưa có mã quà nào'}</b><span>${q ? 'Kiểm tra lại mã khách đưa, hoặc đổi bộ lọc trạng thái.' : 'Mã được phát khi khách trúng món có mã voucher.'}</span></div>`}
-        </div>
-        ${total > 0 ? `<div class="card-foot"><span>Hiển thị <b class="num">${fmt(from)}–${fmt(to)}</b> trong <b class="num">${fmt(total)}</b> mã</span>${pager()}</div>` : ''}
-      </section>`;
+    drawFilters();
+    $('#codes').innerHTML = rows.length ? `<div class="table-wrap"><table class="table stack-sm">
+        <thead><tr><th>Món quà</th><th>Mã quà</th><th>Khách trúng lúc</th><th>Hạn dùng</th><th>Trạng thái</th><th></th></tr></thead>
+        <tbody>${rows.map((d) => {
+          const st = codeStatus(d);
+          return `<tr>
+            <td class="main"><span class="prize"><span class="thumb"><img src="${iconOf(d.prizeId)}" alt=""></span><b>${esc(d.prizeName)}</b></span></td>
+            <td data-label="Mã quà"><span class="mono">${esc(d.code)}</span></td>
+            <td data-label="Khách trúng lúc" class="num">${when(d.at)}</td>
+            <td data-label="Hạn dùng" class="num">${d.expires ? when(d.expires) : 'Không hết hạn'}</td>
+            <td data-label="Trạng thái"><span>${st.html}${d.redeemedAt ? `<div class="hint num">${when(d.redeemedAt)}</div>` : ''}</span></td>
+            <td class="right acts">${st.key === 'active' ? `<button class="btn sm" data-redeem="${esc(d.code)}" aria-label="Giao quà cho mã ${esc(d.code)}">Giao quà</button>` : ''}</td></tr>`;
+        }).join('')}</tbody></table></div>`
+      : `<div class="empty">${icon('inbox', 28)}<b>${status === 'all' ? 'Chưa phát mã nào' : 'Không có mã nào ở mục này'}</b><span>${status === 'all' ? 'Mã hiện ở đây khi khách trúng món quà có mã.' : 'Chọn “Tất cả” để xem các mã khác.'}</span></div>`;
+    const foot = $('#codes-foot');
+    foot.hidden = total === 0;
+    foot.innerHTML = `<span>Đang xem <span class="num">${fmt(page * PAGE + 1)}–${fmt(Math.min(total, (page + 1) * PAGE))}</span> trong ${fmt(total)} mã</span>${pager()}`;
   };
-
   const load = async () => {
-    loading = rows.length === 0;
-    if (loading) draw();
     try {
-      const r = await api<{ draws: Draw[]; total: number }>('GET', `/admin/draws?status=${status}&limit=${PAGE}&offset=${page * PAGE}${q ? `&q=${encodeURIComponent(q)}` : ''}`);
-      rows = r.draws;
-      total = r.total;
+      const r = await api<{ draws: Draw[]; total: number; counts: Counts }>('GET', `/admin/draws?status=${status}&limit=${PAGE}&offset=${page * PAGE}`);
+      ({ draws: rows, total, counts } = r);
+      draw();
     } catch (e) {
       toast((e as Error).message, 'error');
     }
-    loading = false;
-    draw();
   };
 
   view.addEventListener('click', async (e) => {
     const t = e.target as HTMLElement;
     const st = t.closest<HTMLElement>('[data-status]');
     if (st) {
-      status = st.dataset.status!;
+      status = st.dataset.status as keyof Counts;
       page = 0;
       return void load();
     }
     const pg = t.closest<HTMLButtonElement>('[data-page]');
     if (pg && !pg.disabled) {
       page = Number(pg.dataset.page);
-      return void load();
+      await load();
+      return $('#codes').scrollIntoView({ block: 'nearest' });
     }
-    const rd = t.closest<HTMLElement>('[data-redeem]');
-    if (rd) {
-      const code = rd.dataset.redeem!;
-      const d = rows.find((x) => x.code === code);
-      const ok = await confirmDialog({
-        title: 'Xác nhận đổi quà?',
-        body: `Mã <b class="mono">${esc(code)}</b> · ${esc(d?.prizeName ?? '')}. Sau khi xác nhận, mã này không dùng lại được.`,
-        ok: 'Đã giao quà',
-      });
-      if (!ok) return;
-      try {
-        await api('POST', '/admin/redeem', { code });
-        toast(`Đã xác nhận đổi quà ${code}`);
-        await load();
-      } catch (ex) {
-        toast((ex as Error).message, 'error');
-      }
+    const code = t.closest<HTMLElement>('[data-redeem]')?.dataset.redeem;
+    const d = rows.find((x) => x.code === code);
+    if (!code || !d) return;
+    const ok = await confirmDialog({
+      title: 'Đã giao quà cho khách?',
+      body: `<div class="prize"><span class="thumb"><img src="${iconOf(d.prizeId)}" alt=""></span><span><b>${esc(d.prizeName)}</b><small class="mono">${esc(code)}</small></span></div>Sau khi xác nhận, mã này không dùng lại được.`,
+      ok: 'Đã giao quà',
+    });
+    if (!ok) return;
+    try {
+      await api('POST', '/admin/redeem', { code });
+      toast(`Đã đổi quà cho mã ${code}`);
+    } catch (ex) {
+      toast((ex as Error).message, 'error');
     }
-  });
-  view.addEventListener('submit', (e) => {
-    const f = e.target as HTMLFormElement;
-    if (f.id !== 'code-search') return;
-    e.preventDefault();
-    q = String(new FormData(f).get('q') ?? '').trim().toUpperCase();
-    page = 0;
-    void load();
+    await load();
   });
 
+  drawFilters();
+  redeemBox($('#counter'), ctx, { initial: params.get('q') ?? undefined, focus: matchMedia('(pointer: fine)').matches, onDone: () => void load() });
   void load();
 }

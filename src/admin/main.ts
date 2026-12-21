@@ -1,11 +1,11 @@
-// Admin dashboard (admin.html): sidebar + topbar shell, hash routes, login, light/dark theme.
-// Pages: Tổng quan (#/), Quà & tỉ lệ (#/qua), Mã quà (#/ma-qua), Cài đặt (#/cai-dat).
+// Admin dashboard (admin.html): shell with a sidebar (a bottom bar on phones), hash routes, login, themes.
+// Pages: Tổng quan (#/), Đổi quà (#/ma-qua), Quà & tỉ lệ (#/qua), Cài đặt (#/cai-dat).
 import '@fontsource/be-vietnam-pro/400.css';
 import '@fontsource/be-vietnam-pro/500.css';
 import '@fontsource/be-vietnam-pro/600.css';
 import './admin.css';
 import { api, auth, type AdminState } from './api';
-import { esc, icon, prizeIconUrl, toast, type IconName } from './ui';
+import { confirmDialog, dayLabel, esc, icon, prizeIconUrl, stockOf, toast, type IconName } from './ui';
 import { renderOverview } from './pages/overview';
 import { renderPrizes } from './pages/prizes';
 import { renderCodes } from './pages/codes';
@@ -15,16 +15,18 @@ import { renderLogin } from './pages/login';
 export interface Ctx {
   state: AdminState;
   setState: (s: AdminState) => void;
-  refreshShell: () => void;
+  /** The open page holds edits that are not saved yet; leaving it asks first. */
+  dirty: boolean;
 }
 
-type Route = 'overview' | 'prizes' | 'codes' | 'settings';
-const ROUTES: Record<Route, { hash: string; title: string; icon: IconName; group: string }> = {
-  overview: { hash: '#/', title: 'Tổng quan', icon: 'dashboard', group: 'Tổng quan' },
-  prizes: { hash: '#/qua', title: 'Quà & tỉ lệ', icon: 'gift', group: 'Quản lý' },
-  codes: { hash: '#/ma-qua', title: 'Mã quà', icon: 'ticketCheck', group: 'Quản lý' },
-  settings: { hash: '#/cai-dat', title: 'Cài đặt', icon: 'settings', group: 'Hệ thống' },
+type Route = 'overview' | 'codes' | 'prizes' | 'settings';
+const ROUTES: Record<Route, { hash: string; title: string; sub: string; icon: IconName }> = {
+  overview: { hash: '#/', title: 'Tổng quan', sub: '', icon: 'dashboard' },
+  codes: { hash: '#/ma-qua', title: 'Đổi quà', sub: 'Kiểm tra mã khách đưa và xem các mã đã phát.', icon: 'ticketCheck' },
+  prizes: { hash: '#/qua', title: 'Quà & tỉ lệ', sub: 'Đặt món quà, tỉ lệ trúng và số giải.', icon: 'gift' },
+  settings: { hash: '#/cai-dat', title: 'Cài đặt', sub: 'Tên cửa hàng, lượt chơi, mã quà và tài khoản đăng nhập.', icon: 'settings' },
 };
+const NAV = Object.keys(ROUTES) as Route[];
 
 const app = document.getElementById('app')!;
 const THEME_KEY = 'tarot-admin-theme';
@@ -36,25 +38,24 @@ let refreshTimer = 0;
 
 const ctx: Ctx = {
   state: null as unknown as AdminState,
+  dirty: false,
   setState(s) {
     ctx.state = s;
     gameTitle = s.settings.gameTitle || gameTitle;
     shopName = s.settings.shopName;
+    fillShell();
   },
-  refreshShell: () => renderShell(),
 };
 
 // ---------------------------------------------------------------- theme
-function savedTheme(): string | null {
+// admin.html sets data-theme before the first paint: the saved choice, else the device's.
+const isDark = () => document.documentElement.dataset.theme === 'dark';
+function savedTheme() {
   try {
     return localStorage.getItem(THEME_KEY);
   } catch {
     return null;
   }
-}
-function isDark() {
-  const t = document.documentElement.dataset.theme;
-  return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
 }
 function setTheme(dark: boolean) {
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
@@ -64,161 +65,157 @@ function setTheme(dark: boolean) {
     /* per-viewer convenience only */
   }
 }
-const t0 = savedTheme();
-if (t0 === 'dark' || t0 === 'light') document.documentElement.dataset.theme = t0;
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
+  if (!savedTheme()) document.documentElement.dataset.theme = e.matches ? 'dark' : 'light';
+});
 
 // ---------------------------------------------------------------- routing
 function parseHash(): { route: Route; params: URLSearchParams } {
   const [path, query] = location.hash.replace(/^#/, '').split('?');
-  const route = (Object.keys(ROUTES) as Route[]).find((r) => ROUTES[r].hash === `#${path || '/'}`) ?? 'overview';
+  const route = NAV.find((r) => ROUTES[r].hash === `#${path || '/'}`) ?? 'overview';
   return { route, params: new URLSearchParams(query ?? '') };
 }
-
-const brand = (sub: string) => `
-  <div class="brand">
-    <div class="brand-mark"><img src="${prizeIconUrl('crystal')}" alt=""></div>
-    <div><b>${esc(gameTitle)}</b><small>${esc(sub)}</small></div>
-  </div>`;
 
 // ---------------------------------------------------------------- login
 function showLogin(notice = '') {
   clearInterval(refreshTimer);
   cleanup?.();
   cleanup = null;
+  ctx.dirty = false;
   renderLogin(app, { gameTitle, shopName }, notice, boot);
 }
 auth.onLost((msg) => showLogin(msg));
 
 // ---------------------------------------------------------------- shell
+const brand = `<div class="brand"><img src="${prizeIconUrl('crystal')}" alt=""><div style="min-width:0"><b data-fill="title"></b><small data-fill="shop"></small></div></div>`;
+const links = (size: number) => NAV.map((r) => `<a href="${ROUTES[r].hash}" data-route="${r}">${icon(ROUTES[r].icon, size)}<span>${ROUTES[r].title}</span>${r === 'prizes' ? '<span class="count" data-low hidden></span>' : ''}</a>`).join('');
+
 function renderShell() {
-  const { route } = parseHash();
-  const groups = ['Tổng quan', 'Quản lý', 'Hệ thống'];
-  const s = ctx.state.settings;
-  const account = ctx.state.account.username;
-  const initials = esc(account.slice(0, 2).toUpperCase());
   app.innerHTML = `
-    <div class="layout" id="layout">
-      <aside class="sidebar" aria-label="Điều hướng">
-        ${brand(s.shopName || 'Trang quản trị')}
-        <nav class="side-scroll">
-          ${groups.map((g) => `<div class="side-label">${g}</div>${(Object.keys(ROUTES) as Route[]).filter((r) => ROUTES[r].group === g).map((r) =>
-            `<a class="side-link ${r === route ? 'on' : ''}" href="${ROUTES[r].hash}" ${r === route ? 'aria-current="page"' : ''}>${icon(ROUTES[r].icon, 19)}<span>${ROUTES[r].title}</span>${r === 'prizes' ? `<span class="count">${ctx.state.prizes.filter((p) => p.active).length}</span>` : ''}</a>`).join('')}`).join('')}
-          <div class="side-label">Liên kết</div>
-          <a class="side-link" href="./" target="_blank" rel="noopener">${icon('sparkles', 19)}<span>Mở game</span>${icon('external', 14)}</a>
-        </nav>
-        <div class="side-foot"><div class="avatar">${initials}</div><div><b>${esc(account)}</b><small>Quản trị viên</small></div></div>
-      </aside>
-      <div class="backdrop side" data-act="close-nav"></div>
-      <div class="main">
-        <header class="topbar">
-          <button class="icon-btn menu-btn" data-act="open-nav" aria-label="Mở menu">${icon('menu', 20)}</button>
-          <form class="top-search" id="quick" role="search">
-            ${icon('search', 16)}<input class="input mono" name="q" placeholder="Tra mã quà khách đưa…" autocomplete="off" aria-label="Tra mã quà">
-          </form>
-          <div class="top-actions">
-            <a class="btn sm hide-sm" href="./" target="_blank" rel="noopener">${icon('external', 15)}Mở game</a>
-            <button class="icon-btn" data-act="theme" aria-label="${isDark() ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}" title="Đổi giao diện sáng/tối">${icon(isDark() ? 'sun' : 'moon', 19)}</button>
-            <button class="user-btn" data-act="user" aria-haspopup="menu" aria-expanded="false"><div class="avatar">${initials}</div><span><b>${esc(account)}</b><small>Quản trị viên</small></span></button>
-          </div>
-        </header>
-        <main class="content">
-          <div class="page-head">
-            <div>
-              <h1 id="page-title"></h1>
-              <div class="crumbs"><span>${esc(gameTitle)}</span>${icon('right', 13)}<b id="crumb"></b></div>
-            </div>
-            <div class="head-actions" id="head-actions"></div>
-          </div>
-          <div id="view"></div>
-        </main>
-        <footer class="footer"><span>© ${new Date().getFullYear()} ${esc(s.shopName || s.gameTitle)} · Trang quản trị</span><span>Dữ liệu cập nhật trực tiếp từ máy chủ quà</span></footer>
+    <button class="skip" data-act="skip">Tới nội dung chính</button>
+    <aside class="sidebar">
+      ${brand}
+      <nav class="side-nav" aria-label="Menu chính">${links(20)}</nav>
+      <div class="side-foot">
+        <a href="./" target="_blank" rel="noopener">${icon('sparkles', 20)}<span>Mở game</span></a>
+        <button class="account" data-act="user" aria-expanded="false"><span class="avatar" data-fill="initials"></span><span><b data-fill="account"></b><small>Tài khoản quản trị</small></span></button>
       </div>
-    </div>`;
+    </aside>
+    <header class="mobile-bar">${brand}<button class="account" data-act="user" aria-expanded="false" aria-label="Tài khoản"><span class="avatar" data-fill="initials"></span></button></header>
+    <main class="content">
+      <div class="page-head"><div><h1 id="page-title"></h1><p id="page-sub"></p></div><div class="head-actions" id="head-actions"></div></div>
+      <div id="view" tabindex="-1"></div>
+    </main>
+    <nav class="tabbar" aria-label="Menu chính">${links(22)}</nav>`;
+  fillShell();
   void renderRoute();
 }
+
+/** Names and the low-stock count change without the page being drawn again. */
+function fillShell() {
+  const name = ctx.state.account.username;
+  const text: Record<string, string> = { title: gameTitle, shop: shopName || 'Trang quản trị', account: name, initials: name.slice(0, 2).toUpperCase() };
+  app.querySelectorAll<HTMLElement>('[data-fill]').forEach((el) => (el.textContent = text[el.dataset.fill!]));
+  const low = ctx.state.prizes.filter((p) => stockOf(p).alert).length;
+  app.querySelectorAll<HTMLElement>('[data-low]').forEach((el) => {
+    el.hidden = low === 0;
+    el.textContent = String(low);
+    el.closest('a')!.setAttribute('aria-label', low ? `${ROUTES.prizes.title}, ${low} món hết hoặc sắp hết` : ROUTES.prizes.title);
+  });
+}
+
+const failed = (view: HTMLElement, e: unknown) => {
+  view.innerHTML = `<div class="card"><div class="empty">${icon('warn', 28)}<b>Chưa tải được số liệu</b><span>${esc((e as Error).message)}</span><button class="btn" style="margin-top:10px">Tải lại</button></div></div>`;
+  view.querySelector('button')!.addEventListener('click', () => void renderRoute());
+};
 
 async function renderRoute() {
   const { route, params } = parseHash();
   cleanup?.();
   cleanup = null;
+  ctx.dirty = false;
   clearInterval(refreshTimer);
-  document.getElementById('layout')?.classList.remove('nav-open');
-  app.querySelectorAll('.side-link[href^="#"]').forEach((a) => {
-    const on = a.getAttribute('href') === ROUTES[route].hash;
-    a.classList.toggle('on', on);
-    if (on) a.setAttribute('aria-current', 'page');
+  closeMenu();
+  app.querySelectorAll<HTMLElement>('[data-route]').forEach((a) => {
+    if (a.dataset.route === route) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   });
   const r = ROUTES[route];
   document.title = `${r.title} · Quản trị ${gameTitle}`;
   app.querySelector('#page-title')!.textContent = r.title;
-  app.querySelector('#crumb')!.textContent = r.title;
+  const sub = app.querySelector<HTMLElement>('#page-sub')!;
+  sub.textContent = r.sub;
   const actions = app.querySelector<HTMLElement>('#head-actions')!;
   actions.innerHTML = '';
+  actions.classList.toggle('compact', route === 'overview');
   // a fresh view element per page, so page listeners never pile up
-  const old = app.querySelector<HTMLElement>('#view')!;
   const view = document.createElement('div');
   view.id = 'view';
-  old.replaceWith(view);
-  try {
-    if (route === 'overview') {
-      actions.innerHTML = `<span class="hint" id="updated"></span><button class="btn sm" data-act="refresh">${icon('refresh', 15)}Làm mới</button>`;
-      const load = async () => {
-        ctx.setState(await api<AdminState>('GET', '/admin/state'));
-        cleanup?.();
-        cleanup = await renderOverview(view, ctx);
-        const u = app.querySelector('#updated');
-        if (u) u.textContent = `Cập nhật ${new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`;
-      };
-      view.innerHTML = '<div class="empty">Đang tải số liệu…</div>';
-      await load();
-      actions.querySelector('[data-act=refresh]')!.addEventListener('click', () => load().then(() => toast('Đã làm mới số liệu')).catch((e) => toast((e as Error).message, 'error')));
-      refreshTimer = window.setInterval(() => {
-        if (document.visibilityState === 'visible' && !document.querySelector('.drawer-wrap,.modal-wrap')) void load().catch(() => {});
-      }, 30000);
-    } else if (route === 'prizes') {
-      const page = renderPrizes(view, ctx);
-      actions.innerHTML = `<button class="btn sm" data-act="reset-won">${icon('reset', 15)}Đặt lại số đã trúng</button><button class="btn sm primary" data-act="add">${icon('plus', 15)}Thêm món quà</button>`;
-      actions.querySelector('[data-act=add]')!.addEventListener('click', page.add);
-      actions.querySelector('[data-act=reset-won]')!.addEventListener('click', () => void page.resetWon());
-    } else if (route === 'codes') {
-      renderCodes(view, ctx, params);
-    } else {
-      renderSettings(view, ctx);
-    }
-  } catch (e) {
-    view.innerHTML = `<div class="card"><div class="empty"><div class="kpi-icon tone-warning">${icon('warn', 22)}</div><b>Không tải được dữ liệu</b><span>${esc((e as Error).message)}</span></div></div>`;
-  }
+  view.tabIndex = -1;
+  app.querySelector('#view')!.replaceWith(view);
+  window.scrollTo(0, 0);
   view.focus({ preventScroll: true });
+
+  if (route === 'overview') {
+    const now = new Date();
+    const date = dayLabel(`${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`, true);
+    sub.textContent = date;
+    actions.innerHTML = `<button class="btn sm" data-act="refresh" aria-label="Làm mới số liệu">${icon('refresh', 16)}<span>Làm mới</span></button>`;
+    const page = renderOverview(view, ctx);
+    cleanup = page.stop;
+    const load = async () => {
+      ctx.setState(await api<AdminState>('GET', '/admin/state'));
+      await page.refresh();
+      if (view.isConnected) sub.textContent = `${date}. Số liệu lúc ${new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}, tự cập nhật.`;
+    };
+    actions.querySelector('[data-act=refresh]')!.addEventListener('click', () => load().then(() => toast('Đã làm mới số liệu')).catch((e) => toast((e as Error).message, 'error')));
+    refreshTimer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      void load().catch(() => {
+        if (view.isConnected) sub.textContent = `${date}. Mất kết nối, đang thử lại.`;
+      });
+    }, 30000);
+    await load().catch((e) => {
+      if (view.isConnected) failed(view, e);
+    });
+  } else if (route === 'prizes') {
+    const page = renderPrizes(view, ctx, params);
+    actions.innerHTML = `<button class="btn" data-act="reset-won">${icon('reset', 17)}Bắt đầu đợt mới</button><button class="btn primary" data-act="add">${icon('plus', 17)}Thêm món quà</button>`;
+    actions.querySelector('[data-act=add]')!.addEventListener('click', page.add);
+    actions.querySelector('[data-act=reset-won]')!.addEventListener('click', () => void page.resetWon());
+  } else if (route === 'codes') renderCodes(view, ctx, params);
+  else renderSettings(view, ctx);
 }
 
 // ---------------------------------------------------------------- global events
-app.addEventListener('click', (e) => {
-  const t = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
-  const menu = document.querySelector('.menu-pop');
-  if (menu && !(e.target as HTMLElement).closest('.menu-pop,[data-act=user]')) closeMenu();
-  if (!t) return;
-  const layout = document.getElementById('layout');
-  switch (t.dataset.act) {
-    case 'open-nav':
-      layout?.classList.add('nav-open');
-      break;
-    case 'close-nav':
-      layout?.classList.remove('nav-open');
-      break;
-    case 'theme': {
-      setTheme(!isDark());
-      t.innerHTML = icon(isDark() ? 'sun' : 'moon', 19);
-      t.setAttribute('aria-label', isDark() ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối');
-      if (parseHash().route === 'overview') void renderRoute();
-      break;
+app.addEventListener('click', async (e) => {
+  const el = e.target as HTMLElement;
+  // leaving a form with edits asks first
+  const link = el.closest<HTMLAnchorElement>('a[href^="#"]');
+  if (link && ctx.dirty) {
+    e.preventDefault();
+    if (await confirmDialog({ title: 'Bỏ các thay đổi?', body: 'Bạn có thay đổi chưa lưu ở trang này.', ok: 'Bỏ thay đổi', cancel: 'Ở lại', danger: true })) {
+      ctx.dirty = false;
+      location.hash = link.getAttribute('href')!;
     }
+    return;
+  }
+  const t = el.closest<HTMLElement>('[data-act]');
+  const open = document.querySelector('.menu-pop');
+  if (open && t?.dataset.act !== 'user' && !el.closest('.menu-pop')) closeMenu();
+  switch (t?.dataset.act) {
+    case 'skip':
+      app.querySelector<HTMLElement>('#view')?.focus();
+      break;
     case 'user':
-      if (menu) closeMenu();
+      if (open) closeMenu();
       else openMenu(t);
       break;
+    case 'theme':
+      setTheme(!isDark());
+      closeMenu(true);
+      break;
     case 'logout':
-      closeMenu();
       auth.set(null);
       showLogin();
       break;
@@ -228,42 +225,33 @@ app.addEventListener('click', (e) => {
 function openMenu(btn: HTMLElement) {
   const pop = document.createElement('div');
   pop.className = 'menu-pop';
-  pop.setAttribute('role', 'menu');
   pop.innerHTML = `
-    <a href="#/cai-dat" role="menuitem">${icon('settings', 17)}Cài đặt</a>
-    <a href="./" target="_blank" rel="noopener" role="menuitem">${icon('sparkles', 17)}Mở game</a>
-    <hr>
-    <button data-act="logout" role="menuitem">${icon('logout', 17)}Đăng xuất</button>`;
+    <button data-act="theme">${icon(isDark() ? 'sun' : 'moon', 18)}${isDark() ? 'Giao diện sáng' : 'Giao diện tối'}</button>
+    <a href="${ROUTES.settings.hash}">${icon('key', 18)}Đổi mật khẩu</a>
+    <a href="./" target="_blank" rel="noopener">${icon('sparkles', 18)}Mở game</a>
+    <button data-act="logout">${icon('logout', 18)}Đăng xuất</button>`;
   btn.setAttribute('aria-expanded', 'true');
-  app.querySelector('.main')!.append(pop);
+  btn.after(pop);
   pop.addEventListener('click', (e) => {
     if ((e.target as HTMLElement).closest('a')) closeMenu();
   });
+  pop.querySelector('button')!.focus();
 }
-function closeMenu() {
+function closeMenu(refocus = false) {
+  const btn = app.querySelector<HTMLElement>('[data-act=user][aria-expanded=true]');
   document.querySelector('.menu-pop')?.remove();
-  app.querySelector('[data-act=user]')?.setAttribute('aria-expanded', 'false');
+  btn?.setAttribute('aria-expanded', 'false');
+  if (refocus) btn?.focus();
 }
-
-app.addEventListener('submit', (e) => {
-  const f = e.target as HTMLFormElement;
-  if (f.id !== 'quick') return;
-  e.preventDefault();
-  const q = String(new FormData(f).get('q') ?? '').trim().toUpperCase();
-  const next = `#/ma-qua${q ? `?q=${encodeURIComponent(q)}` : ''}`;
-  if (location.hash === next) void renderRoute();
-  else location.hash = next;
-  f.reset();
-});
 
 window.addEventListener('hashchange', () => {
   if (ctx.state && auth.token) void renderRoute();
 });
+window.addEventListener('beforeunload', (e) => {
+  if (ctx.dirty) e.preventDefault();
+});
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') {
-    closeMenu();
-    document.getElementById('layout')?.classList.remove('nav-open');
-  }
+  if (e.key === 'Escape' && document.querySelector('.menu-pop')) closeMenu(true);
 });
 
 async function boot() {
