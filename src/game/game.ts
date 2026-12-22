@@ -7,7 +7,7 @@ import { Stage, INTRO_CAM } from '../scene/stage';
 import { Deck } from '../scene/deck';
 import { CARD_H, CARD_W, frontTexture, type CardMesh } from '../scene/cards';
 import { createMagicCircle, createRays } from '../scene/fx';
-import { iconUrl, fmtCountdown, type UI } from '../ui/ui';
+import { iconUrl, fmtCountdown, type Pocket, type UI } from '../ui/ui';
 import type { AudioEngine } from '../audio/audio';
 import type { Voice } from '../audio/voice';
 import { dotTexture } from '../scene/textures';
@@ -328,11 +328,14 @@ export class Game {
       this.audio.startMusic();
       this.audio.door();
     });
-    void this.ui.hideIntro();
+    const words = this.ui.partIntro();
     const s = this.stage;
     const lookFrom = s.lookTarget.clone();
     // doors swing open, light floods out, camera glides through the doorway
-    void clock.tween(1.8, (k) => s.setDoorOpen(k), ease.inOutCubic, 0.15);
+    void clock.tween(1.8, (k) => {
+      s.setDoorOpen(k);
+      words(k, s.doorAngle);
+    }, ease.inOutCubic, 0.15);
     await clock.tween(3.2, (k) => {
       s.camBase.lerpVectors(INTRO_CAM, s.playCam(), k);
       s.lookTarget.lerpVectors(lookFrom, s.playTarget(), ease.inOutSine(Math.min(1, k * 1.2)));
@@ -483,6 +486,7 @@ export class Game {
     this.iconTexture(result.prize.icon); // likewise the gift's picture
     // Don't spoil a bonus turn before the reveal.
     this.ui.setTurns(this.state.turns - result.prize.extraTurns);
+    void this.spendTurn(card); // from the lamp that has just gone out
     await this.reveal(card, result);
   }
 
@@ -529,7 +533,7 @@ export class Game {
         this.audio.upgrade(0);
       });
     }
-    this.ui.refreshCounters();
+    this.ui.refreshCounters(false); // the card and the gift are counted when they get there (clearReveal)
     this.ui.hush();
     // she reads the card aloud right after her exclamation, and the text lights up along with her;
     // on a slow connection the reading may still be loading: give it a moment rather than read it silently
@@ -543,8 +547,65 @@ export class Game {
     await chosen;
     this.voice.stop();
     s.witch.hush();
-    await this.clearReveal(card);
+    await this.clearReveal(card, r);
     void this.enterIdleAfterShuffle();
+  }
+
+  /**
+   * A point on its way across the screen, held in the camera's space so that a camera gliding meanwhile
+   * doesn't bend its path. `sag`: how far the path dips on the way, in screen heights.
+   */
+  private wayTo(which: Pocket, from: THREE.Vector3, sag: number) {
+    const cam = this.stage.camera;
+    const h = this.stage.viewHeight(REVEAL_DIST);
+    const at = this.ui.spot(which);
+    const a = from.clone().applyMatrix4(cam.matrixWorldInverse);
+    const c = new THREE.Vector3((at.x * h * cam.aspect) / 2, (at.y * h) / 2, -REVEAL_DIST);
+    const b = a.clone().lerp(c, 0.45);
+    b.y -= sag * h;
+    return {
+      /** The pocket's height at that distance. */
+      size: (at.px / window.innerHeight) * h,
+      point: (k: number, out: THREE.Vector3) => out.copy(a).multiplyScalar((1 - k) * (1 - k)).addScaledVector(b, 2 * k * (1 - k)).addScaledVector(c, k * k).applyMatrix4(cam.matrixWorld),
+    };
+  }
+
+  /** A turn is spent: as its lamp goes out, the light crosses over into the picked card. */
+  private async spendTurn(card: CardMesh) {
+    if (calm) return;
+    const s = this.stage;
+    const color = new THREE.Color('#ffd58a');
+    const lamp = this.wayTo('turns', card.group.position, 0).point;
+    const from = new THREE.Vector3(), to = new THREE.Vector3(), at = new THREE.Vector3(), side = new THREE.Vector3();
+    let last = 0;
+    await clock.tween(0.7, (_, raw) => {
+      lamp(1, from);
+      card.group.getWorldPosition(to);
+      side.set(1, 0, 0).applyQuaternion(s.camera.quaternion);
+      // fill in the way since the last frame, so the tail is unbroken at any frame rate
+      const steps = Math.max(1, Math.ceil(clock.dt * 330));
+      for (let n = 1; n <= steps; n++) {
+        const q = lerp(last, raw, n / steps);
+        const k = q * q * (3 - 2 * q);
+        // it swings out over the table and curls in, thinning as it goes
+        const bow = Math.sin(k * Math.PI);
+        at.lerpVectors(from, to, k).addScaledVector(side, bow * 0.3 * Math.min(1, s.aspect + 0.3));
+        at.y += bow * 0.1;
+        const w = 1 - k * 0.35;
+        s.particles.emit(at, { color, count: 1, speed: [0.004, 0.045], size: [0.01 * w, 0.03 * w], spread: 0.012, life: [0.16, 0.5], drag: 2.5, intensity: 1.5 });
+      }
+      last = raw;
+    }, ease.linear);
+    s.particles.emit(to, { color, count: 40, speed: [0.25, 0.9], size: [0.01, 0.028], spread: 0.1, life: [0.35, 0.8] });
+  }
+
+  /** It has landed: the pocket catches it, sparks fly out from behind the button. */
+  private landIn(which: 'wallet' | 'col', color: THREE.Color) {
+    this.ui.receive(which, `#${color.getHexString()}`);
+    this.audio.hover(which === 'col' ? 2 : 5);
+    if (calm) return;
+    const at = this.ui.spot(which);
+    this.stage.particles.emit(this.stage.viewPoint(at.x, at.y, REVEAL_DIST), { color, count: 34, speed: [0.12, 0.5], size: [0.008, 0.022], spread: 0.02, life: [0.3, 0.75] });
   }
 
   /** The picked card leaves the fan and floats up to the player, each time by another way. */
@@ -1056,35 +1117,73 @@ export class Game {
     this.stage.particles.emit(g.position, { color, count: 80, speed: [0.3, 1.1], size: [0.01, 0.03], spread: 0.05, life: [0.5, 1.1] });
   }
 
-  private async clearReveal(card: CardMesh) {
+  /**
+   * Off the table and into the player's pockets: the card flies to the collection and the gift to the
+   * bag, each counted as it lands. A gift with nothing to keep (a wish) goes along with its card.
+   */
+  private async clearReveal(card: CardMesh, r: DrawResult) {
     const s = this.stage;
+    const color = TIER_COLORS[RARITY[r.prize.rarity].tier];
     void this.ui.hideResult();
     this.ui.hush();
     const p0 = card.group.position.clone();
     const sc0 = card.group.scale.x;
+    const q0 = s.camera.quaternion.clone().invert().multiply(card.group.quaternion);
     const gp = this.gift.position.clone();
     const gs = this.gift.scale.x;
+    const glow = this.giftGlow.scale.x;
     const rs = this.rays.scale.x;
     const raysCol = this.rays.material.color.clone();
     const glowCol = this.giftGlow.material.color.clone();
+    const home = this.wayTo('col', p0, 0.1);
+    const bag = r.prize.voucher ? this.wayTo('wallet', gp, 0.16) : null;
+    const landed = { card: false, gift: !bag };
     this.audio.whoosh();
     this.ui.bubbleTop = false;
     s.witch.stand = 0;
+    s.witch.lookAt(card.group);
     void s.moveTo('play', 0.9);
-    await clock.tween(0.7, (k) => {
-      card.group.position.copy(p0).addScaledVector(this.forward(), -k * 0.8);
-      card.group.position.y += k * 0.3;
-      card.group.scale.setScalar(sc0 * Math.max(0.01, 1 - k));
-      card.group.rotateZ(0.12);
-      this.gift.position.lerpVectors(gp, p0, k);
-      this.gift.scale.setScalar(gs * Math.max(0.01, 1 - k));
+    if (!calm) this.trail = card;
+    await clock.tween(0.7, (k, raw) => {
+      const c = ease.inOutCubic(clamp(raw / 0.88));
+      const g = ease.inOutCubic(clamp((raw - 0.1) / 0.9));
+      if (calm) {
+        card.group.scale.setScalar(sc0 * Math.max(0.01, 1 - k));
+      } else {
+        // thrown: it turns over once on the way and is the size of the button when it gets there
+        home.point(c, card.group.position);
+        card.group.scale.setScalar(lerp(sc0, (home.size * 0.8) / CARD_H, ease.inOutSine(c)));
+        card.group.quaternion.copy(s.camera.quaternion).multiply(q0);
+        card.group.rotateZ(-Math.sin(c * Math.PI) * 0.35);
+        card.inner.rotation.y = Math.PI * (1 + 2 * c);
+      }
+      if (bag && !calm) {
+        bag.point(g, this.gift.position);
+        this.gift.scale.setScalar(lerp(gs, bag.size * 0.6, g));
+        if (g > 0 && g < 1) s.particles.emit(this.gift.position, { color, count: 3, speed: [0.02, 0.16], size: [0.01, 0.026], spread: 0.03, life: [0.3, 0.7] });
+      } else {
+        const f = clamp(raw / 0.4);
+        this.gift.position.lerpVectors(gp, card.group.position, calm ? 0 : f);
+        this.gift.scale.setScalar(gs * Math.max(0.01, 1 - f));
+      }
+      this.giftGlow.position.copy(this.gift.position);
+      this.giftGlow.scale.setScalar(glow * (this.gift.scale.x / gs));
       this.giftGlow.material.color.copy(glowCol).multiplyScalar(1 - k);
       this.rays.scale.setScalar(rs * (1 - k * 0.5));
       this.rays.material.color.copy(raysCol).multiplyScalar(1 - k);
       this.magic.material.color.multiplyScalar(0.9);
       s.roomDim = lerp(0.62, 0, k);
+      if (c === 1 && !landed.card) {
+        landed.card = true;
+        this.trail = null;
+        card.group.visible = false;
+        this.landIn('col', color);
+      }
+      if (g === 1 && !landed.gift) {
+        landed.gift = true;
+        this.landIn('wallet', color);
+      }
     }, ease.inCubic);
-    this.stage.particles.emit(card.group.getWorldPosition(new THREE.Vector3()), { color: '#d8c2ff', count: 60, speed: [0.2, 0.8], size: [0.01, 0.03], spread: 0.1, life: [0.5, 1] });
     this.gift.visible = this.giftGlow.visible = this.rays.visible = this.magic.visible = false;
     card.group.visible = false;
     card.inner.rotation.set(0, 0, 0);

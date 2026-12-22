@@ -417,9 +417,13 @@ export class Stage {
 
   setDoorOpen(p: number) {
     // p 0..1, leaves swing away from the camera
-    this.doorLeaves[0].rotation.y = p * 1.75;
-    this.doorLeaves[1].rotation.y = -p * 1.75;
     this.doorOpen = p;
+    this.doorLeaves[0].rotation.y = this.doorAngle;
+    this.doorLeaves[1].rotation.y = -this.doorAngle;
+  }
+  /** How far each leaf has turned, in radians. */
+  get doorAngle() {
+    return this.doorOpen * 1.75;
   }
 
   /** Camera-space → world point, for placing things relative to the view. */

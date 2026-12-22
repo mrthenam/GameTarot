@@ -1,9 +1,10 @@
 // The floating fan of face-down cards: layout, hover, shuffle/deal animation.
 import * as THREE from 'three';
 import { CardMesh } from './cards';
-import { clock, ease, lerp } from '../core/time';
+import { clamp, clock, ease, lerp } from '../core/time';
 import type { Stage } from './stage';
 import type { AudioEngine } from '../audio/audio';
+import { calm } from '../core/feel';
 
 export const FAN_COUNT: number = 11;
 const PIVOT = new THREE.Vector3(0, 0.5, 0.2);
@@ -18,6 +19,8 @@ export class Deck {
   private audio: AudioEngine;
   interactive = false;
   hovered: CardMesh | null = null;
+  /** Seconds the fan has lain there without a card being lifted. */
+  private untouched = 0;
 
   constructor(stage: Stage, audio: AudioEngine) {
     this.stage = stage;
@@ -31,10 +34,10 @@ export class Deck {
     stage.scene.add(this.root);
   }
 
-  /** Resting transform of fan slot i. */
-  home(i: number, pos = new THREE.Vector3(), rot = new THREE.Euler()) {
+  /** Resting transform of fan slot i, moved `aside` along the arc (radians). */
+  home(i: number, pos = new THREE.Vector3(), rot = new THREE.Euler(), aside = 0) {
     const t = FAN_COUNT === 1 ? 0.5 : i / (FAN_COUNT - 1);
-    const a = lerp(-SPREAD, SPREAD, t);
+    const a = lerp(-SPREAD, SPREAD, t) + aside;
     pos.set(PIVOT.x + Math.sin(a) * RADIUS, PIVOT.y + Math.cos(a) * RADIUS, PIVOT.z + i * 0.006);
     rot.set(TILT_X, 0, -a);
     return { pos, rot, angle: a };
@@ -54,11 +57,20 @@ export class Deck {
   update(dt: number, time: number) {
     const p = new THREE.Vector3();
     const r = new THREE.Euler();
+    const lifted = this.interactive ? this.hovered : null;
+    // waiting to be picked, the fan now and then ripples from one end to the other
+    this.untouched = this.interactive && !lifted ? this.untouched + dt : 0;
+    const wave = calm || this.untouched < 2.4 ? -1 : (this.untouched - 2.4) % 6.5;
     for (const c of this.cards) {
+      const q = clamp((wave - c.index * 0.06) / 0.6);
+      c.nudge = wave < 0 ? c.nudge * Math.exp(-dt * 12) : Math.sin(q * Math.PI) ** 2;
+      // the neighbours of a lifted card make way for it, less and less further out
+      const d = lifted ? c.index - lifted.index : 0;
+      c.aside += ((d ? 0.036 / d : 0) - c.aside) * (1 - Math.exp(-dt * 12));
       c.updateLook(dt, time);
       if (c.controlled || !c.group.visible) continue;
-      const { angle } = this.home(c.index, p, r);
-      const h = c.hover;
+      const { angle } = this.home(c.index, p, r, c.aside);
+      const h = Math.max(c.hover, c.nudge * 0.3);
       p.x += Math.sin(angle) * 0.085 * h;
       p.y += Math.cos(angle) * 0.085 * h + Math.sin(time * 1.3 + c.index * 0.7) * 0.008;
       p.z += 0.07 * h;

@@ -200,6 +200,9 @@ export class CardMesh {
   controlled = false;
   hover = 0; // smoothed 0..1
   hoverTarget = 0;
+  /** 0..1 as the ripple of an untouched fan passes this card; and how far it has made way (radians). */
+  nudge = 0;
+  aside = 0;
   dim = 0; // smoothed 0..1 darkening
   dimTarget = 0;
   glowColor = new THREE.Color('#9b7bff');
@@ -271,7 +274,7 @@ export class CardMesh {
     const b = 1 - this.dim * 0.72;
     this.backMat.color.setScalar(b);
     const pulse = 0.85 + 0.15 * Math.sin(time * 3 + this.index);
-    const g = (this.glowBase + this.hover * 1.4) * pulse * (1 - this.dim);
+    const g = (this.glowBase + this.hover * 1.4 + this.nudge * 0.7) * pulse * (1 - this.dim);
     this.glowMat.color.copy(this.glowColor).multiplyScalar(g);
   }
 }

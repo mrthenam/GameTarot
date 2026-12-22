@@ -2,7 +2,8 @@
 //   node scripts/capture.mjs shots  [--w 1280 --h 720] [--rarity legendary]
 //   node scripts/capture.mjs video  [--w 1280 --h 720] [--rarity legendary]
 //   node scripts/capture.mjs voice  [--w 1280 --h 720] [--rarity legendary] [--card 19]
-// --rhythm steady|chain|stubborn|hush picks how the seals behave (default steady).
+// --rhythm steady|chain|stubborn|hush picks how the seals behave (default steady); --calm asks for less motion;
+// --after (video) goes on past the result: the card and the gift fly to their places, then the collection.
 // Frames land in screenshots/<mode>/ (--out renames it); video mode also encodes screenshots/proof.mp4
 // (or <out>.mp4) with the game's own sound, replayed and recorded in a second pass; voice mode
 // screenshots/voice.mp4 with the witch's recorded lines laid under the picture where she said them.
@@ -38,7 +39,8 @@ const browser = await chromium.launch({
   headless: true,
   args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'],
 });
-const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: Number(opt('dpr', 1)) });
+const calm = args.includes('--calm'); // as on a device that asks for less motion
+const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: Number(opt('dpr', 1)), reducedMotion: calm ? 'reduce' : 'no-preference' });
 const errors = [];
 page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(`[${m.type()}] ${m.text()}`); });
 page.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
@@ -162,7 +164,7 @@ const recordSound = async (sounds, lines, from, dur, file) => {
 };
 
 if (mode === 'shots') {
-  await step(2);
+  await run(1.8);
   await shot('01_intro.png');
   await page.click('[data-el=enter]');
   await run(1.6);
@@ -235,10 +237,11 @@ if (mode === 'shots') {
   await run(14);
   voiceLog = await page.evaluate(() => window.__voice.log);
 } else {
-  // ~20 s proof video: intro → enter → deal → pick → seals → flip → gift → result
+  // ~20 s proof video: intro → enter → deal → pick → seals → flip → gift → result;
+  // with --after, on to "Bốc tiếp" (card and gift fly to their places) and the collection
   await logSounds();
   t0 = (await page.evaluate(() => window.__time())) + 1 / 30; // each frame is grabbed after its step
-  await run(0.6);
+  await run(1.5);
   await page.click('[data-el=enter]');
   await waitPhase('idle');
   await page.evaluate(() => window.__game.hoverIndex(3));
@@ -250,7 +253,17 @@ if (mode === 'shots') {
   await run(0.5);
   await holdSeals();
   await waitPhase('result');
-  await run(3.2);
+  await run(args.includes('--after') ? 1.8 : 3.2);
+  if (args.includes('--after')) {
+    await page.click('[data-next]');
+    await waitPhase('idle');
+    await run(0.3);
+    await page.click('[data-el=colBtn]');
+    await page.waitForFunction(() => document.querySelector('.c-item.got')); // its picture is drawn off the clock
+    await run(1.7);
+    await page.click('[data-card]');
+    await run(1.2);
+  }
   const heard = await page.evaluate(() => [window.__sounds, window.__voice.log]);
   await recordSound(...heard, t0, frame / 30, path.join(outDir, 'sound.webm'));
 }

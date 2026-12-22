@@ -80,12 +80,24 @@ async function boot() {
   };
 
   let startLoop = () => {};
+  let stepPage = () => {};
   if (capture) {
     window.__time = () => clock.time;
-    // Fixed 1/30 s steps driven by the capture script.
+    // Fixed 1/30 s steps driven by the capture script; the page's own animations keep the same time.
+    const at = new WeakMap<Animation, number>();
+    stepPage = () => {
+      for (const a of document.getAnimations()) {
+        const t = at.has(a) ? at.get(a)! + 1000 / 30 : 0;
+        at.set(a, t);
+        if (t === 0) a.pause();
+        if (t >= Number(a.effect!.getComputedTiming().endTime)) a.finish();
+        else a.currentTime = t;
+      }
+    };
     window.__step = async (n = 1) => {
       for (let i = 0; i < n; i++) {
         tick(1 / 30);
+        stepPage();
         await new Promise((r) => setTimeout(r, 0)); // let tween continuations run
       }
     };
@@ -147,6 +159,8 @@ async function boot() {
   if (!stopped) startLoop();
   const loader = document.getElementById('boot');
   loader?.classList.add('done');
+  ui.introIn();
+  stepPage(); // when capturing, hold it at its first frame
   window.setTimeout(() => loader?.remove(), 700);
 
   // ---- the room: the player may tap already, but the door only opens onto a finished room

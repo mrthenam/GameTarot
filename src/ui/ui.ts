@@ -5,6 +5,8 @@ import { RARITY, type GameConfig } from '../game/config';
 import type { DrawResult, GameState, WalletItem } from '../game/state';
 import type { AudioEngine } from '../audio/audio';
 import { cardBackUrl, cardFaceUrl } from '../scene/cards';
+import { calm } from '../core/feel';
+import { CURVE, growFrom, play, rise, sheen } from './motion';
 
 const iconModules = import.meta.glob('../assets/icons/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
 export function iconUrl(name: string): string {
@@ -27,8 +29,12 @@ const SVG = {
   sound: '<svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg>',
   mute: '<svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="m17 9 5 6m0-6-5 6"/></svg>',
   close: '<svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>',
-  copy: '<svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>',
+  // two pictures in one: the tick draws itself over the copy sign once the code is copied
+  copy: '<svg viewBox="0 0 24 24"><g class="ic-copy"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></g><path class="ic-ok" pathLength="1" d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
 };
+
+/** The places in the HUD that things leave from and come home to. */
+export type Pocket = 'turns' | 'wallet' | 'col';
 
 export class UI {
 
@@ -42,12 +48,24 @@ export class UI {
   bubbleTop = false;
   private bubbleW = 0; // measured when the text changes: reading it every frame forces a layout
   private bubbleAt = '';
+  private toastTimer = 0;
+  /** The overlay on its way out, and the gifts the player has already seen in the bag. */
+  private leaving: Animation[] | null = null;
+  private seen: WeakSet<WalletItem>;
+  /** Card faces shown in the collection already: only new ones turn over. */
+  private faces = new Map<number, string>();
+  private colScroll = 0;
+  /** What the sheet shows. It scrolls inside the sheet, so the close button stays put. */
+  private page: HTMLElement | null = null;
+  /** The card won since the collection was last open. */
+  private newCard: number | null = null;
 
   constructor(root: HTMLElement, cfg: GameConfig, state: GameState, audio: AudioEngine) {
 
     this.cfg = cfg;
     this.state = state;
     this.audio = audio;
+    this.seen = new WeakSet(state.data.wallet);
     root.innerHTML = `
       <div class="intro" data-el="intro">
         <div class="intro-inner">
@@ -79,7 +97,7 @@ export class UI {
       <div class="bubble" data-el="bubble"><span data-el="bubbleText"></span></div>
       <div class="hint" data-el="hint"></div>
       <aside class="result" data-el="result"></aside>
-      <div class="modal" data-el="modal"><div class="sheet" data-el="sheet"></div></div>
+      <div class="modal" data-el="modal"><div class="sheet" data-el="sheet"><button class="icon-btn close" data-close aria-label="Đóng">${SVG.close}</button></div></div>
       <div class="toast" data-el="toast"></div>
     `;
     root.querySelectorAll<HTMLElement>('[data-el]').forEach((e) => (this.el[e.dataset.el!] = e));
@@ -90,6 +108,8 @@ export class UI {
       this.el.soundBtn.innerHTML = this.audio.muted ? SVG.mute : SVG.sound;
     });
     this.el.modal.addEventListener('click', (e) => { if (e.target === this.el.modal) this.closeModal(); });
+    this.el.sheet.querySelector('[data-close]')!.addEventListener('click', () => this.closeModal());
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape') this.closeModal(); });
     window.addEventListener('resize', () => (this.bubbleW = 0));
     this.refreshCounters();
   }
@@ -146,12 +166,77 @@ export class UI {
   setIntroTurns(n: number) {
     this.el.introTurns.textContent = n > 0 ? `Hôm nay bạn có ${n} lượt bốc bài` : 'Bạn đã dùng hết lượt hôm nay';
   }
-  async hideIntro() {
+  /** The boot screen lifts: the moon rises, the words follow and moonlight passes over the name once. */
+  introIn() {
+    const q = (s: string) => this.el.intro.querySelector<HTMLElement>(s);
+    const h1 = q('h1')!;
+    rise(q('.intro-moon'), 0, 0.95, 34);
+    rise(h1, 0.08, 0.75, 16);
+    rise(q('.intro-shop'), 0.2, 0.6);
+    rise(q('p'), 0.26, 0.6);
+    rise(this.el.enter, 0.12, 0.5, 12);
+    rise(this.el.introTurns, 0.36, 0.5);
+    if (calm) return;
+    // The moonlight is a pale copy of the name on top of it, its letters lighting up and fading in turn:
+    // only opacity changes. (Moving a gradient through the letters cost a 120 ms stall at its first frame.)
+    // Each letter is put exactly where the real one stands, however the name is spaced or wrapped.
+    const name = h1.firstChild as Text;
+    name.data = name.data.normalize('NFC');
+    const box = h1.getBoundingClientRect();
+    const at = document.createRange();
+    const pale = document.createElement('span');
+    pale.className = 'moonlit';
+    pale.setAttribute('aria-hidden', 'true');
+    for (let i = 0; i < name.data.length; i++) {
+      if (!name.data[i].trim()) continue;
+      at.setStart(name, i);
+      at.setEnd(name, i + 1);
+      const r = at.getBoundingClientRect();
+      const l = document.createElement('span');
+      l.textContent = name.data[i];
+      l.style.cssText = `left: ${r.left - box.left}px; top: ${r.top - box.top}px; line-height: ${r.height}px`;
+      pale.append(l);
+    }
+    h1.append(pale);
+    const last = [...pale.children]
+      .map((l, i) => play(l, [{ opacity: 0 }, { opacity: 1, offset: 0.35 }, { opacity: 0 }], { dur: 0.62, delay: 0.5 + i * 0.05, ease: 'ease-in-out' }))
+      .pop();
+    if (last) last.onfinish = () => pale.remove();
+    window.addEventListener('resize', () => pale.remove(), { once: true });
+  }
+
+  /**
+   * The door opens and takes the words with it: each leaf carries away its half of them. Returns what
+   * to call as the door turns (0..1), so the two stay together.
+   */
+  partIntro(): (k: number, angle: number) => void {
     const e = this.el.intro;
-    await clock.tween(0.9, (k) => {
-      e.style.opacity = String(1 - k); // fade only: scaling it would make the browser redraw the title every frame
-    }, ease.inOutSine);
-    e.style.display = 'none';
+    e.style.pointerEvents = 'none';
+    const halves: HTMLElement[] = [];
+    const split = () => {
+      const inner = e.querySelector<HTMLElement>('.intro-inner')!;
+      const moon = getComputedStyle(inner.querySelector('.intro-moon')!).transform;
+      for (const side of ['left', 'right']) {
+        const h = inner.cloneNode(true) as HTMLElement;
+        h.classList.add('half', side);
+        h.setAttribute('aria-hidden', 'true');
+        const m = h.querySelector<HTMLElement>('.intro-moon')!;
+        m.style.animation = 'none'; // it stops floating where it is
+        m.style.transform = moon;
+        halves.push(h);
+      }
+      inner.replaceWith(...halves);
+    };
+    return (k, angle) => {
+      if (!k || e.style.display === 'none') return;
+      if (!calm && !halves.length) split(); // only once it moves: at rest the cut would show as a hairline
+      const gone = Math.min(1, k / 0.42);
+      e.style.opacity = String(1 - gone * gone);
+      halves.forEach((h, i) => (h.style.transform = `rotateY(${i ? -angle : angle}rad)`));
+      if (gone < 1) return;
+      e.style.display = 'none';
+      e.replaceChildren();
+    };
   }
   showHud() {
     this.el.hud.classList.add('on');
@@ -160,29 +245,63 @@ export class UI {
   // ------------------------------------------------------------ counters
   setTurns(n: number, pop = false) {
     const max = Math.max(this.cfg.turnsPerDay, n);
+    const lamps = max <= 6 ? max : 0;
     const orbs = this.el.orbs;
-    let html = '';
-    if (max <= 6) {
-      for (let i = 0; i < max; i++) html += `<i class="${i < n ? 'full' : ''}"></i>`;
+    let num = orbs.querySelector<HTMLElement>('.num');
+    if (!num || orbs.children.length !== lamps + 1) {
+      orbs.innerHTML = `${Array.from({ length: lamps }, (_, i) => `<i class="${i < n ? 'full' : ''}"></i>`).join('')}<span class="num">${n}</span>`;
+    } else {
+      // the same lamps: the ones that change go out or light up (style.css)
+      orbs.querySelectorAll('i').forEach((o, i) => o.classList.toggle('full', i < n));
+      const was = Number(num.textContent);
+      num.textContent = String(n);
+      if (was !== n) rise(num, 0, 0.3, n < was ? -9 : 9);
     }
-    html += `<span class="num">${n}</span>`;
-    orbs.innerHTML = html;
     if (pop) {
       orbs.classList.remove('pop');
       void orbs.offsetWidth;
       orbs.classList.add('pop');
     }
   }
-  refreshCounters() {
+  /** `pockets`: also the bag and the collection; a prize still on the table is counted when it lands there. */
+  refreshCounters(pockets = true) {
     const s = this.state;
-    const pf = this.el.pityFill;
     const max = s.pityMax;
     this.el.pity.style.display = max > 0 ? '' : 'none';
-    pf.style.width = `${max > 0 ? Math.min(1, s.pity / max) * 100 : 0}%`;
+    this.el.pityFill.style.transform = `scaleX(${max > 0 ? Math.min(1, s.pity / max) : 0})`;
     this.el.pity.classList.toggle('ready', s.pityReady);
-    const w = s.data.wallet.length;
-    this.el.walletBadge.textContent = w ? String(w) : '';
-    this.el.colBadge.textContent = `${s.collectedCount}/22`;
+    if (!pockets) return;
+    this.count('wallet');
+    this.count('col');
+  }
+
+  private count(which: 'wallet' | 'col') {
+    if (which === 'col') this.el.colBadge.textContent = `${this.state.collectedCount}/22`;
+    else this.el.walletBadge.textContent = String(this.state.data.wallet.length || '');
+  }
+
+  /** Where a pocket is on the screen: camera coordinates (-1..1) and its height in px. */
+  spot(which: Pocket): { x: number; y: number; px: number } {
+    const lamps = this.el.orbs.querySelectorAll('i');
+    const el = which === 'wallet' ? this.el.walletBtn : which === 'col' ? this.el.colBtn : lamps[[...lamps].filter((o) => o.matches('.full')).length] ?? this.el.orbs;
+    const r = el.getBoundingClientRect();
+    return { x: ((r.left + r.width / 2) / window.innerWidth) * 2 - 1, y: 1 - ((r.top + r.height / 2) / window.innerHeight) * 2, px: r.height };
+  }
+
+  /** The card or the gift has landed in its pocket: the button catches it and its count goes up. */
+  receive(which: 'wallet' | 'col', color: string) {
+    const btn = which === 'wallet' ? this.el.walletBtn : this.el.colBtn;
+    const badge = which === 'wallet' ? this.el.walletBadge : this.el.colBadge;
+    const was = badge.textContent;
+    this.count(which); // the other one may still be on its way
+    const ring = document.createElement('i');
+    ring.className = 'ring';
+    ring.style.setProperty('--tier', color);
+    btn.append(ring);
+    play(ring, [{ opacity: 1, scale: '.85' }, { opacity: 0, scale: '1.9' }], { dur: 0.6 }).onfinish = () => ring.remove();
+    play(btn, [{ scale: '1' }, { scale: '1.16', offset: 0.3 }, { scale: '1' }], { dur: 0.45 });
+    if (!was && badge.textContent) play(badge, [{ opacity: 0, scale: '.3' }, { opacity: 1, offset: 0.25 }, { opacity: 1, scale: '1' }], { dur: 0.4 });
+    else if (badge.textContent !== was) play(badge, [{ scale: '1.5' }, { scale: '1' }], { dur: 0.4 }); // never out of sight
   }
 
   // ------------------------------------------------------------ witch bubble
@@ -235,7 +354,13 @@ export class UI {
       this.hintText = '';
       return;
     }
-    if (text !== this.hintText) h.innerHTML = text;
+    if (text !== this.hintText) {
+      // new words come up into the line; a countdown ticking over just ticks
+      const said = (t: string) => t.replace(/[\d:]+/g, '#');
+      const fresh = h.classList.contains('on') && said(text) !== said(this.hintText);
+      h.innerHTML = `<span>${text}</span>`;
+      if (fresh) rise(h.firstElementChild, 0, 0.24, 8);
+    }
     this.hintText = text;
     h.classList.add('on');
     h.classList.toggle('urgent', urgent);
@@ -245,7 +370,19 @@ export class UI {
     const t = this.el.toast;
     t.textContent = msg;
     t.classList.add('on');
-    window.setTimeout(() => t.classList.remove('on'), 1800);
+    window.clearTimeout(this.toastTimer);
+    this.toastTimer = window.setTimeout(() => t.classList.remove('on'), 1800);
+  }
+
+  /** Copy the code on a button and say so on the button itself. */
+  private copy(btn: HTMLElement) {
+    const code = btn.dataset.copy!;
+    const done = () => {
+      btn.classList.add('copied');
+      this.toast('Đã sao chép mã quà');
+      window.setTimeout(() => btn.classList.remove('copied'), 1600);
+    };
+    navigator.clipboard?.writeText(code).then(done, () => this.toast(code));
   }
 
   // ------------------------------------------------------------ result
@@ -261,6 +398,7 @@ export class UI {
     p.style.setProperty('--tier', rar.color);
     p.className = `result tier-${r.prize.rarity}`;
     const item = r.item;
+    if (r.newCard) this.newCard = card.id;
     const words = card.message.split(' ');
     const code = item.code
       ? `<button class="v-code" data-copy="${esc(item.code)}" aria-label="Sao chép mã ${esc(item.code)}">
@@ -297,23 +435,16 @@ export class UI {
         <button class="btn primary" data-next>${next}</button>
         ${item.code ? '<button class="btn ghost" data-wallet>Túi quà</button>' : ''}
       </div>`;
-    p.querySelector<HTMLElement>('[data-copy]')?.addEventListener('click', (e) => {
-      const btn = e.currentTarget as HTMLElement;
-      const done = () => {
-        btn.classList.add('copied');
-        this.toast('Đã sao chép mã quà');
-        window.setTimeout(() => btn.classList.remove('copied'), 1600);
-      };
-      navigator.clipboard?.writeText(btn.dataset.copy!).then(done, () => this.toast(btn.dataset.copy!));
-    });
-    p.querySelector<HTMLElement>('[data-wallet]')?.addEventListener('click', () => this.openWallet());
+    p.querySelector<HTMLElement>('[data-copy]')?.addEventListener('click', (e) => this.copy(e.currentTarget as HTMLElement));
+    p.querySelector<HTMLElement>('[data-wallet]')?.addEventListener('click', (e) => this.openWallet(e.currentTarget as HTMLElement));
     p.classList.add('on');
     p.scrollTop = 0;
     const portrait = window.innerWidth < window.innerHeight;
     void clock.tween(0.6, (k) => {
       p.style.opacity = String(k);
-      p.style.transform = portrait ? `translateY(${(1 - k) * 40}px)` : `translateX(${(1 - k) * 40}px)`;
+      if (!calm) p.style.transform = portrait ? `translateY(${(1 - k) * 40}px)` : `translateX(${(1 - k) * 40}px)`;
     }, ease.outCubic);
+    this.unfold(p, rar.tier, item.code);
 
     // Light the words up with her voice, paced by their length; without a recording, at reading pace.
     const spans = [...p.querySelectorAll<HTMLElement>('[data-msg] span')];
@@ -336,6 +467,30 @@ export class UI {
     });
   }
 
+  /**
+   * The panel's parts, in the order they matter, ending with the gift: its box opens from the middle
+   * like the door and the curtains did, and the code is written out. The buttons are there from the start.
+   */
+  private unfold(p: HTMLElement, tier: number, code: string | null) {
+    const q = (s: string) => p.querySelector<HTMLElement>(s);
+    [...q('.r-head')!.children].forEach((c, i) => play(c, [{ opacity: 0, scale: '.8' }, { opacity: 1, scale: '1' }], { dur: 0.36, delay: 0.1 + i * 0.1 }));
+    rise(q('.r-title'), 0.14, 0.46, 12);
+    rise(q('.r-keys'), 0.22);
+    rise(q('.r-msg'), 0.28);
+    const gift = q('.gift')!;
+    const box = 0.36;
+    play(gift, [{ opacity: 0, transform: 'scaleX(.02)' }, { opacity: 1, offset: 0.2 }, { opacity: 1, transform: 'none' }], { dur: 0.6, delay: box, pseudo: '::before' });
+    play(gift.querySelector('img')!, [{ opacity: 0, scale: '.4', rotate: '-16deg' }, { opacity: 1, scale: '1', rotate: '0deg' }], { dur: 0.5, delay: box + 0.2 }); // the box has opened past it
+    rise(q('.g-text'), box + 0.16);
+    rise(q('.extra'), box + 0.24);
+    if (code) {
+      play(q('.v-code')!, [{ opacity: 0 }, { opacity: 1 }], { dur: 0.24, delay: box + 0.2, ease: 'linear' });
+      play(q('.v-code span')!, [{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0% 0 0)' }], { dur: 0.42, delay: box + 0.3, ease: `steps(${code.length})` });
+      rise(q('.v-meta'), box + 0.42, 0.36, 6);
+    }
+    if (tier) sheen(gift, box + 0.55);
+  }
+
   /** Top of the result panel in px when it sits under the card (portrait), else null. */
   resultTop(): number | null {
     const p = this.el.result;
@@ -347,22 +502,60 @@ export class UI {
     const portrait = window.innerWidth < window.innerHeight;
     await clock.tween(0.35, (k) => {
       p.style.opacity = String(1 - k);
-      p.style.transform = portrait ? `translateY(${k * 60}px)` : `translateX(${k * 60}px)`;
+      if (!calm) p.style.transform = portrait ? `translateY(${k * 60}px)` : `translateX(${k * 60}px)`;
     }, ease.inCubic);
     p.classList.remove('on');
   }
 
   // ------------------------------------------------------------ modals
-  private openModal(html: string) {
-    this.el.sheet.innerHTML = `<button class="icon-btn close" data-close>${SVG.close}</button>${html}`;
-    this.el.sheet.querySelector('[data-close]')!.addEventListener('click', () => this.closeModal());
-    this.el.modal.classList.add('on');
-  }
-  closeModal() {
-    this.el.modal.classList.remove('on');
+  /** `from`: the button it opens from (none: the sheet is open already and only its contents change). */
+  /**
+   * `from`: the button that opens the sheet, which grows out of it. Without it the sheet is open already and
+   * changes to other contents at the same size, the old ones fading behind the new.
+   */
+  private openModal(html: string, from?: HTMLElement) {
+    const { modal, sheet } = this.el;
+    if (this.leaving) this.shutModal();
+    sheet.style.minHeight = from ? '' : `${sheet.offsetHeight}px`;
+    const old = this.page;
+    const page = (this.page = document.createElement('div'));
+    page.className = 'page';
+    page.innerHTML = html;
+    sheet.querySelectorAll('.old, .fly').forEach((p) => p.remove());
+    if (from) old?.remove();
+    else if (old) {
+      old.classList.add('old');
+      play(old, [{ opacity: 1 }, { opacity: 0 }], { dur: 0.14, ease: 'linear', hold: true }).onfinish = () => old.remove();
+    }
+    sheet.append(page);
+    modal.classList.add('on');
+    if (from) {
+      const b = from.getBoundingClientRect(), s = sheet.getBoundingClientRect();
+      sheet.style.transformOrigin = `${b.left + b.width / 2 - s.left}px ${b.top + b.height / 2 - s.top}px`;
+      play(modal, [{ opacity: 0 }, { opacity: 1 }], { dur: 0.18, ease: 'linear' });
+      play(sheet, [{ scale: '.86' }, { scale: '1' }], { dur: 0.36 });
+    }
+    return page;
   }
 
-  openWallet() {
+  closeModal() {
+    const { modal, sheet } = this.el;
+    if (this.leaving || !modal.classList.contains('on')) return;
+    modal.classList.add('leaving'); // the game underneath can be played again right away
+    this.leaving = [
+      play(modal, [{ opacity: 1 }, { opacity: 0 }], { dur: 0.16, ease: 'linear', hold: true }),
+      play(sheet, [{ scale: '1' }, { scale: '.92' }], { dur: 0.16, ease: CURVE.in, hold: true }),
+    ];
+    this.leaving[0].onfinish = () => this.shutModal();
+  }
+
+  private shutModal() {
+    this.el.modal.classList.remove('on', 'leaving');
+    this.leaving?.forEach((a) => a.cancel());
+    this.leaving = null;
+  }
+
+  openWallet(from: HTMLElement = this.el.walletBtn) {
     const items = this.state.data.wallet;
     const now = Date.now();
     const list = items.length
@@ -380,35 +573,127 @@ export class UI {
           </li>`;
         }).join('')
       : '<p class="empty">Túi quà còn trống. Hãy bốc bài để nhận quà từ vũ trụ!</p>';
-    this.openModal(`<h2>Túi quà của bạn</h2><p class="sub">${esc(this.cfg.redeemNote)}</p><ul class="wallet">${list}</ul>`);
-    this.el.sheet.querySelectorAll<HTMLElement>('[data-copy]').forEach((b) =>
-      b.addEventListener('click', () => navigator.clipboard?.writeText(b.dataset.copy!).then(() => this.toast('Đã sao chép mã quà'), () => {})),
-    );
-  }
-
-  private fillFaces() {
-    this.el.sheet.querySelectorAll<HTMLImageElement>('img[data-face]').forEach((img) => {
-      void cardFaceUrl(Number(img.dataset.face)).then((url) => (img.src = url));
+    const page = this.openModal(`<h2>Túi quà của bạn</h2><p class="sub">${esc(this.cfg.redeemNote)}</p><ul class="wallet">${list}</ul>`, from);
+    page.querySelectorAll<HTMLElement>('[data-copy]').forEach((b) => b.addEventListener('click', () => this.copy(b)));
+    page.querySelectorAll<HTMLElement>('.wallet li').forEach((li, i) => {
+      if (i < 8) rise(li, 0.06 + i * 0.04, 0.36, 14);
+      // light runs over what came in since the bag was last open
+      if (!this.seen.has(items[i])) sheen(li, 0.4 + Math.min(i, 8) * 0.08);
+      this.seen.add(items[i]);
     });
   }
 
-  openCollection() {
+  /**
+   * Cards whose face has not been shown yet turn over, one after another, as they come into view. A face is
+   * only drawn when its turn comes: drawing a whole collection at once held the game up on a phone.
+   */
+  private fillFaces(fresh: number | null = null) {
+    const page = this.page!;
+    const opened = clock.time;
+    const queue: HTMLImageElement[] = [];
+    let turned = 0;
+    let busy = false;
+    const work = async () => {
+      if (busy) return;
+      busy = true;
+      while (queue.length && this.page === page) {
+        const img = queue.shift()!;
+        const id = Number(img.dataset.face);
+        const url = await cardFaceUrl(id).catch(() => null);
+        if (!url) continue; // it did not load: this one stays face down, the others go on
+        this.faces.set(id, url);
+        const face = new Image();
+        face.src = url;
+        await face.decode().catch(() => {});
+        this.turnOver(img, url, Math.max(0, (id === fresh ? 0.75 : 0.4 + turned++ * 0.07) - (clock.time - opened)));
+      }
+      busy = false;
+    };
+    const watch = new IntersectionObserver((seen) => {
+      for (const e of seen) {
+        if (!e.isIntersecting) continue;
+        watch.unobserve(e.target);
+        queue.push(e.target as HTMLImageElement);
+      }
+      void work();
+    }, { root: page });
+    page.querySelectorAll('img[data-face]').forEach((i) => watch.observe(i));
+  }
+
+  private turnOver(img: HTMLImageElement, url: string, delay: number) {
+    const at = (a: number) => ({ transform: `perspective(420px) rotateY(${a}deg)` });
+    const away = play(img, [at(0), at(90)], { dur: 0.13, delay, ease: CURVE.in, hold: true });
+    away.onfinish = () => {
+      img.src = url;
+      away.cancel();
+      play(img, [{ ...at(-90), opacity: 0.4 }, { ...at(0), opacity: 1 }], { dur: 0.32 });
+    };
+  }
+
+  /** `back`: returning from a card that was shown large, which shrinks into its place in the grid. */
+  openCollection(back?: { id: number; img: HTMLElement }) {
     const col = this.state.data.collection;
     const grid = TAROT.map((c) => {
       const n = col[c.id] || 0;
+      const face = this.faces.get(c.id);
       return n
-        ? `<button class="c-item got" data-card="${c.id}"><img data-face="${c.id}" src="${cardBackUrl}" alt=""><span class="c-name">${esc(c.nameVi)}</span>${n > 1 ? `<b>×${n}</b>` : ''}</button>`
+        ? `<button class="c-item got" data-card="${c.id}"><img ${face ? '' : `data-face="${c.id}"`} src="${face ?? cardBackUrl}" alt=""><span class="c-name">${esc(c.nameVi)}</span>${n > 1 ? `<b>×${n}</b>` : ''}</button>`
         : `<div class="c-item"><img src="${cardBackUrl}" alt="" loading="lazy"><span class="c-name">${c.numeral} · ???</span></div>`;
     }).join('');
-    this.openModal(`<h2>Bộ sưu tập Ẩn Chính</h2><p class="sub">Đã thu thập ${this.state.collectedCount}/22 lá. Bốc bài mỗi ngày để hoàn thành bộ bài!</p><div class="collection">${grid}</div>`);
+    const was = back?.img.getBoundingClientRect();
+    const page = this.openModal(`<h2>Bộ sưu tập Ẩn Chính</h2><p class="sub">Đã thu thập ${this.state.collectedCount}/22 lá. Bốc bài mỗi ngày để hoàn thành bộ bài!</p><div class="collection">${grid}</div>`, back ? undefined : this.el.colBtn);
+    if (back) {
+      page.scrollTop = this.colScroll;
+      play(page, [{ opacity: 0 }, { opacity: 1 }], { dur: 0.2, ease: 'linear' });
+      if (!calm) this.flyHome(back.img, was!, page.querySelector(`[data-card="${back.id}"] img`)!);
+    } else {
+      // dealt out left to right, row by row
+      page.querySelectorAll('.c-item').forEach((c, i) => play(c, [{ opacity: 0, translate: '-10px 22px', rotate: '-5deg' }, { opacity: 1, translate: '0 0', rotate: '0deg' }], { dur: 0.5, delay: 0.06 + Math.min(i, 12) * 0.035 }));
+      // a card won since last time may lie below the edge: bring it into view, where it turns over
+      const won = this.newCard === null ? null : page.querySelector<HTMLElement>(`[data-card="${this.newCard}"]`);
+      const show = () => {
+        const top = won!.offsetTop - page.scrollTop;
+        if (top >= 0 && top + won!.offsetHeight <= page.clientHeight) return;
+        page.scrollTo({ top: won!.offsetTop - (page.clientHeight - won!.offsetHeight) / 2, behavior: calm ? 'auto' : 'smooth' });
+      };
+      if (won && calm) show(); // there from the start: nothing jumps
+      else if (won) window.setTimeout(show, 260);
+    }
+    this.fillFaces(this.newCard);
+    this.newCard = null;
+    page.querySelectorAll<HTMLElement>('[data-card]').forEach((b) => b.addEventListener('click', () => this.openCard(Number(b.dataset.card), b.querySelector('img')!)));
+  }
+
+  /** The large picture itself goes back to its place in the grid, over the page that fades in behind it. */
+  private flyHome(img: HTMLElement, from: DOMRect, place: HTMLElement) {
+    const { sheet } = this.el;
+    const p = place.getBoundingClientRect(), s = sheet.getBoundingClientRect();
+    const gap = img.cloneNode() as HTMLElement; // the words under it stay where they are while they fade
+    gap.style.visibility = 'hidden';
+    img.replaceWith(gap);
+    img.className = 'fly';
+    img.style.cssText = `left: ${p.left - s.left - sheet.clientLeft}px; top: ${p.top - s.top - sheet.clientTop}px; width: ${p.width}px; height: ${p.height}px`;
+    sheet.append(img);
+    place.style.visibility = 'hidden';
+    growFrom(img, from, 0.36).onfinish = () => {
+      place.style.visibility = '';
+      img.remove();
+    };
+  }
+
+  /** One card of the collection, large: the very picture that was tapped comes forward. */
+  private openCard(id: number, thumb: HTMLImageElement) {
+    const c = TAROT[id];
+    const from = thumb.getBoundingClientRect();
+    const face = this.faces.get(id);
+    this.colScroll = this.page!.scrollTop;
+    if (!calm) thumb.style.visibility = 'hidden'; // it is the picture that comes forward
+    const page = this.openModal(`<div class="detail"><img ${face ? '' : `data-face="${id}"`} src="${face ?? cardBackUrl}" alt=""><div><div class="r-num">${c.numeral}</div><h2>${esc(c.nameVi)}</h2><div class="r-en">${esc(c.nameEn)}</div><div class="r-keys">${c.keywords.map((k) => `<span>${esc(k)}</span>`).join('')}</div><p class="r-msg">${esc(c.message)}</p><button class="btn ghost" data-back>← Bộ sưu tập</button></div></div>`);
+    page.classList.add('large');
+    const img = page.querySelector<HTMLElement>('.detail img')!;
+    growFrom(img, from);
+    [...page.querySelector('.detail > div')!.children].forEach((e, i) => rise(e, 0.2 + i * 0.035, 0.36)); // once the picture is past them
     this.fillFaces();
-    this.el.sheet.querySelectorAll<HTMLElement>('[data-card]').forEach((b) =>
-      b.addEventListener('click', () => {
-        const c = TAROT[Number(b.dataset.card)];
-        this.openModal(`<div class="detail"><img data-face="${c.id}" src="${cardBackUrl}" alt=""><div><div class="r-num">${c.numeral}</div><h2>${esc(c.nameVi)}</h2><div class="r-en">${esc(c.nameEn)}</div><div class="r-keys">${c.keywords.map((k) => `<span>${esc(k)}</span>`).join('')}</div><p class="r-msg">${esc(c.message)}</p><button class="btn ghost" data-back>← Bộ sưu tập</button></div></div>`);
-        this.fillFaces();
-        this.el.sheet.querySelector('[data-back]')!.addEventListener('click', () => this.openCollection());
-      }),
-    );
+    page.querySelector('[data-back]')!.addEventListener('click', () => this.openCollection({ id, img }));
   }
 }

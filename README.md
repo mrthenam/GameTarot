@@ -170,6 +170,15 @@ Máy chủ (`server/botguard.mjs`) và game (`src/core/guard.ts`) chặn bot, c�
   - Sử Thi: nến lụi xuống, phù thủy đứng dậy, ba sao chổi hồng xoáy vào lá bài.
   - Huyền Thoại: từng ngọn nến tắt, im lặng, ba tia sét vàng đánh xuống lá bài, nến bùng cháy lại và mưa vàng rơi.
   - Máy bật "giảm chuyển động" thì bớt chớp sáng, rung màn hình và không rung máy.
+- **Chuyển động của giao diện** (22/12/2026, theo Impeccable; `src/ui/motion.ts`, `src/ui/ui.ts`, `src/style.css`). Ý chính: thứ gì người chơi nhận được đều có chỗ để về, thứ gì hiện ra cũng có nơi đi ra. Không thêm giây chờ nào: mọi thứ chạy trong thời gian đã có sẵn, nút luôn bấm được ngay.
+  - Ở cửa: trăng mọc, chữ hiện theo, ánh trăng lướt qua tên game một lần. Khi cửa mở, hai cánh mang theo hai nửa hàng chữ.
+  - Quạt bài chưa ai chạm thì thỉnh thoảng gợn từ đầu này sang đầu kia. Nâng một lá thì các lá bên cạnh nhường chỗ.
+  - Chọn lá: một đèn lượt tắt đi, ánh sáng của nó bay vào lá bài (`Game.spendTurn`).
+  - Bảng kết quả: hộp quà mở ra từ giữa, mã hiện từng ký tự; quà Hiếm trở lên có một vệt sáng lướt qua.
+  - Bấm "Bốc tiếp": lá bài bay vào nút Bộ sưu tập, quà có mã bay vào nút Túi quà, tới nơi thì số trên nút mới tăng (`Game.clearReveal`). Thẻ câu chúc không có gì để cất nên đi cùng lá bài.
+  - Túi quà và Bộ sưu tập mở ra từ đúng nút vừa bấm, đóng nhanh hơn lúc mở. Lá đã có chỉ vẽ mặt và lật khi cuộn tới, lá vừa trúng thì tự cuộn vào tầm nhìn. Chạm một lá thì chính tấm hình đó phóng to, quay lại thì bay về đúng ô. Nút đóng luôn đứng yên ở góc khi cuộn.
+  - Máy bật "giảm chuyển động": giao diện chỉ hiện và mờ dần, không gì bay, trượt hay lặp.
+  - Chỉ đổi độ mờ và vị trí, vì các cách khác làm khựng: kéo một dải màu qua chữ mất 120 ms ở khung đầu tiên. Đo ngày 22/12/2026, chip giả lập chậm gấp 4 lần: 58–60 khung hình/giây, bằng bản trước; từ lúc chọn lá tới lúc thấy quà vẫn 8,7 giây. Nặng nhất vẫn là lần đầu mở bộ sưu tập nhiều lá: 43–54 hình/giây tùy lúc máy rảnh hay bận, ngang bản trước.
 - Bảng kết quả: độ hiếm và nhãn "Lá mới" cùng một hàng, tên lá bài (Việt/Anh), từ khóa, lời đọc của phù thủy (sáng dần theo giọng), rồi thẻ quà gồm món quà, mã voucher (chạm để sao chép, có dấu xác nhận) và hạn dùng.
 - Vòng lặp giữ chân người chơi: lượt theo ngày với đồng hồ đếm ngược, quà "+1 lượt", thanh *Năng lượng vũ trụ* (bảo đảm quà Hiếm), *Bộ sưu tập* 22 lá (ưu tiên ra lá chưa có), *Túi quà*.
 - Âm thanh tự tổng hợp bằng WebAudio: nhạc nền huyền bí (Rê thứ, harp/pad/celesta), tiếng vỡ phong ấn, nhịp tim, riser, lật bài, quà. Có nút tắt tiếng.
@@ -210,6 +219,8 @@ Khi `npm run dev` đang chạy:
 node scripts/capture.mjs shots              # ảnh các khoảnh khắc chính → screenshots/shots
 node scripts/capture.mjs video --rarity legendary --rhythm stubborn   # video có tiếng → screenshots/proof.mp4
 node scripts/capture.mjs video --w 390 --h 844 --dpr 2 --rarity epic --rhythm chain --out proof-phone
+node scripts/capture.mjs video --after --w 390 --h 844 --dpr 1.5   # quay tiếp: lá bài và quà bay về chỗ, mở bộ sưu tập
+node scripts/capture.mjs shots --calm       # xem bản "giảm chuyển động"
 node scripts/capture.mjs witch --w 1600 --h 900     # video phù thủy diễn, có khung phóng to mặt → screenshots/witch.mp4
 node scripts/capture.mjs voice --card 19            # video có tiếng: lời chào, chọc, phong ấn, đọc lá → screenshots/voice.mp4
 node scripts/witchlab.mjs face                      # chụp từng biểu cảm (face|body) → screenshots/witchlab
