@@ -9,7 +9,7 @@ const section = (title: string, text: string, fields: string) => `
 export function renderSettings(view: HTMLElement, ctx: Ctx) {
   const s = ctx.state.settings;
   view.innerHTML = `
-    <form id="settings" class="settings">
+    <form id="settings" class="card settings">
       ${section('Cửa hàng', 'Các tên này hiện trong game, trên trang đăng nhập và trang quản trị.', `
         <div class="field"><label for="s-shop">Tên cửa hàng</label><input class="input" id="s-shop" name="shopName" value="${esc(s.shopName)}" autocomplete="organization"></div>
         <div class="field"><label for="s-title">Tên game <span class="req">*</span></label><input class="input" id="s-title" name="gameTitle" value="${esc(s.gameTitle)}" required></div>
@@ -31,7 +31,7 @@ export function renderSettings(view: HTMLElement, ctx: Ctx) {
           <span class="hint">Hiện dưới mã quà trên điện thoại của khách.</span></div>`)}
       <div class="save-bar"><span class="muted" id="s-state" role="status"></span><button class="btn primary" type="submit" disabled>Lưu cài đặt</button></div>
     </form>
-    <form id="account" class="settings" novalidate>
+    <form id="account" class="card settings" novalidate>
       ${section('Tài khoản đăng nhập', 'Lưu xong, các máy khác đang mở trang này sẽ phải đăng nhập lại. Mỗi lần đăng nhập giữ được 12 giờ, hoặc 30 ngày nếu chọn ghi nhớ.', `
         <div class="field"><label for="a-user">Tài khoản</label><input class="input" id="a-user" name="username" value="${esc(ctx.state.account.username)}" autocomplete="username" autocapitalize="none" spellcheck="false" minlength="3" maxlength="40" required></div>
         <div class="field"><label for="a-cur">Mật khẩu hiện tại <span class="req">*</span></label><input class="input" id="a-cur" type="password" name="current" autocomplete="current-password" required></div>

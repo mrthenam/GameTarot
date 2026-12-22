@@ -34,11 +34,11 @@ export function renderPrizes(view: HTMLElement, ctx: Ctx, params: URLSearchParam
     const per = share >= 10 || share === 0 ? 100 : share >= 0.5 ? 1000 : 10000;
     const hits = (share / 100) * per;
     const rest = fb ? `“${esc(fb.name)}”` : 'quà dự phòng';
-    return `<section class="well odds">
+    return `<section class="card odds"><div class="card-body">
       <p>${share === 0 ? `Hiện mọi lượt bốc đều nhận ${rest}.` : `Cứ <b>${fmt(per)} lượt bốc</b> thì khoảng <b>${fmt(hits, hits < 10 ? 1 : 0)} lượt trúng quà</b>, các lượt còn lại nhận ${rest}.`}</p>
       <div class="split" role="img" aria-label="Trúng quà ${fmt(share, 4)}%, ${rest} ${fmt(100 - share, 4)}%"><i style="width:${share}%"></i><i></i></div>
       <div class="legend"><span>Trúng quà ${fmt(share, 4)}%</span><span>${fb ? esc(fb.name) : 'Quà dự phòng'} ${fmt(100 - share, 4)}%</span></div>
-    </section>`;
+    </div></section>`;
   };
 
   const row = (p: Prize, i: number) => {
@@ -61,13 +61,13 @@ export function renderPrizes(view: HTMLElement, ctx: Ctx, params: URLSearchParam
   const draw = () => {
     const prizes = ctx.state.prizes;
     view.innerHTML = `<div class="page">${summary(prizes)}
-      <section class="block">
-        <div class="block-head"><div><h2>Danh sách quà</h2><p>${prizes.length} món, ${prizes.filter((p) => p.active).length} món đang phát</p></div></div>
+      <section class="card">
+        <div class="card-head"><h2>Danh sách quà <small>(${prizes.length} món, ${prizes.filter((p) => p.active).length} món đang phát)</small></h2></div>
         <div class="table-wrap"><table class="table stack-sm">
-          <thead><tr><th>Món quà</th><th>Tỉ lệ trúng</th><th>Còn lại</th><th class="right">Trúng hôm nay</th><th>Đang phát</th><th></th></tr></thead>
+          <thead><tr><th>Món quà</th><th>Tỉ lệ trúng</th><th>Còn lại</th><th class="right">Trúng hôm nay</th><th>Đang phát</th><th><span class="visually-hidden">Sửa, xóa</span></th></tr></thead>
           <tbody>${prizes.map(row).join('')}</tbody>
         </table></div>
-        <p class="block-note">Món hết giải, đủ số trong ngày hoặc tạm ngừng sẽ nhường phần của mình cho quà dự phòng.</p>
+        <div class="card-foot"><span>Món hết giải, đủ số trong ngày hoặc tạm ngừng sẽ nhường phần của mình cho quà dự phòng.</span></div>
       </section></div>`;
   };
 

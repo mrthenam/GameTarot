@@ -2,7 +2,8 @@
 import {
   createElement, LayoutDashboard, Gift, TicketCheck, Settings, Moon, Sun, LogOut, Plus, Pencil, Trash2, RotateCcw,
   Sparkles, Ticket, ChevronLeft, ChevronRight, X, Check, CircleCheck, CircleAlert, TriangleAlert, Eye, EyeOff,
-  KeyRound, Table2, ChartColumn, RefreshCw, Clock, CircleX, Inbox, Lock, ArrowUp, ArrowDown, UserRound, type IconNode,
+  KeyRound, Table2, ChartColumn, RefreshCw, Clock, CircleX, Inbox, Lock, ArrowUp, ArrowDown, UserRound,
+  Menu, Search, Bell, ChevronDown, Users, TrendingUp, TrendingDown, CalendarDays, type IconNode,
 } from 'lucide';
 import type { Prize, Rarity } from './api';
 
@@ -12,6 +13,7 @@ const ICONS = {
   left: ChevronLeft, right: ChevronRight, x: X, check: Check, ok: CircleCheck, alert: CircleAlert,
   warn: TriangleAlert, eye: Eye, eyeOff: EyeOff, key: KeyRound, table: Table2, chart: ChartColumn, refresh: RefreshCw,
   clock: Clock, fail: CircleX, inbox: Inbox, lock: Lock, up: ArrowUp, down: ArrowDown, user: UserRound,
+  menu: Menu, search: Search, bell: Bell, more: ChevronDown, users: Users, rise: TrendingUp, fall: TrendingDown, calendar: CalendarDays,
 } satisfies Record<string, IconNode>;
 export type IconName = keyof typeof ICONS;
 
@@ -65,8 +67,8 @@ export function dayLabel(day: string, long = false) {
 /** Status of a voucher code as a badge. */
 export function codeStatus(d: { code: string | null; redeemedAt: number | null; expires: number | null }, now = Date.now()) {
   if (!d.code) return { key: 'none', html: '<span class="badge b-muted">Không có mã</span>' };
-  if (d.redeemedAt) return { key: 'redeemed', html: `<span class="badge b-info">${icon('check', 13)}Đã đổi</span>` };
-  if (d.expires && d.expires < now) return { key: 'expired', html: `<span class="badge b-danger">${icon('clock', 13)}Hết hạn</span>` };
+  if (d.redeemedAt) return { key: 'redeemed', html: `<span class="badge b-plum">${icon('check', 13)}Đã đổi</span>` };
+  if (d.expires && d.expires < now) return { key: 'expired', html: `<span class="badge b-warning">${icon('clock', 13)}Hết hạn</span>` };
   return { key: 'active', html: `<span class="badge b-success">${icon('ticket', 13)}Chưa đổi</span>` };
 }
 
@@ -81,6 +83,20 @@ export function stockOf(p: Prize) {
     <div class="stock-line"><span class="num"><b>${fmt(left)}</b> / ${fmt(p.quantity ?? 0)}</span>${out ? '<span class="badge b-danger">Hết</span>' : low ? '<span class="badge b-warning">Sắp hết</span>' : ''}</div>
     <div class="bar ${out || low ? 'low' : ''}"><i style="width:${ratio * 100}%"></i></div></div>`;
   return { left, ratio, out, low, capped, alert: p.active && (out || low), html };
+}
+
+/** Page buttons for a list; `page` counts from 0. Empty when everything fits on one page. */
+export function pager(page: number, pages: number) {
+  if (pages <= 1) return '';
+  const nums: (number | '…')[] = [];
+  for (let i = 0; i < pages; i++) {
+    if (i === 0 || i === pages - 1 || Math.abs(i - page) <= 1) nums.push(i);
+    else if (nums[nums.length - 1] !== '…') nums.push('…');
+  }
+  return `<nav class="pager" aria-label="Phân trang">
+    <button data-page="${page - 1}" ${page === 0 ? 'disabled' : ''} aria-label="Trang trước">${icon('left', 16)}</button>
+    ${nums.map((n) => (n === '…' ? '<span>…</span>' : `<button data-page="${n}" ${n === page ? 'aria-current="page"' : ''} aria-label="Trang ${n + 1}">${fmt(n + 1)}</button>`)).join('')}
+    <button data-page="${page + 1}" ${page >= pages - 1 ? 'disabled' : ''} aria-label="Trang sau">${icon('right', 16)}</button></nav>`;
 }
 
 /** Grey blocks in the shape of what is loading. */
@@ -119,8 +135,8 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') overlays[overlays.length - 1]?.();
 });
 
-/** Show an overlay: the page behind can't be reached until it closes, then focus goes back where it was. */
-function openOverlay(wrap: HTMLElement, onEscape: () => void) {
+/** Show an overlay (drawer, dialog, the slide-out menu): the page behind can't be reached until it closes, then focus goes back where it was. */
+export function openOverlay(wrap: HTMLElement, onEscape: () => void) {
   const back = document.activeElement as HTMLElement | null;
   const behind = ([...document.body.children] as HTMLElement[]).filter((el) => !el.inert && el !== toastBox);
   behind.forEach((el) => (el.inert = true));

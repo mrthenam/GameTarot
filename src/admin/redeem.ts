@@ -3,6 +3,11 @@ import { api, type Draw } from './api';
 import { codeStatus, esc, icon, prizeIconUrl, when } from './ui';
 import type { Ctx } from './main';
 
+export const STEPS = `<ol class="steps">
+  <li><span>Khách mở <b>Túi quà</b> trong game và đưa mã cho bạn xem.</span></li>
+  <li><span>Nhập mã rồi bấm <b>Kiểm tra</b> để biết món quà và mã còn dùng được không.</span></li>
+  <li><span>Giao quà cho khách, rồi bấm <b>Xác nhận đã giao quà</b>.</span></li></ol>`;
+
 /** "tarot 7kq2xm", "TAROT7KQ2XM" and "7KQ2XM" all mean TAROT-7KQ2XM. */
 function tidy(raw: string) {
   const s = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -33,6 +38,9 @@ export function redeemBox(host: HTMLElement, ctx: Ctx, opts: { initial?: string;
 
   const show = (d: Draw) => {
     const st = codeStatus(d);
+    input.value = d.code!;
+    // the next code typed or scanned replaces this one instead of being added to its end
+    if (document.activeElement === input) input.select();
     if (st.key === 'redeemed') return say('no', 'Mã này đã đổi rồi, không giao quà nữa', `<div class="ticket-body">${giftOf(d)}<dl><dt>Đã đổi lúc</dt><dd class="num">${when(d.redeemedAt!, true)}</dd></dl></div>`);
     if (st.key === 'expired') return say('no', 'Mã đã hết hạn', `<div class="ticket-body">${giftOf(d)}${facts(d)}</div>`);
     out.innerHTML = `<div class="ticket ok">
@@ -71,15 +79,11 @@ export function redeemBox(host: HTMLElement, ctx: Ctx, opts: { initial?: string;
       const { draws } = await api<{ draws: Draw[] }>('GET', `/admin/draws?limit=6&q=${encodeURIComponent(code)}`);
       if (mine !== asked || input.value !== typed) return; // already typing the next one
       const hit = draws.find((d) => d.code === code) ?? (code.length === 6 && draws.length === 1 ? draws[0] : undefined);
-      if (hit) {
-        input.value = hit.code!;
-        show(hit);
-      } else if (draws.length) {
+      if (hit) show(hit);
+      else if (draws.length) {
         say('done', 'Có vài mã gần giống, chọn đúng mã của khách', `<div class="ticket-list">${draws.map((d, i) => `<button type="button" data-i="${i}"><span class="mono">${esc(d.code)}</span>${codeStatus(d).html}</button>`).join('')}</div>`);
         out.querySelectorAll<HTMLButtonElement>('[data-i]').forEach((b) => b.addEventListener('click', () => {
-          const d = draws[Number(b.dataset.i)];
-          input.value = d.code!;
-          show(d);
+          show(draws[Number(b.dataset.i)]);
         }));
       } else {
         say('no', `Không có mã ${esc(code)}`, `<div class="ticket-body"><p>${/[01OI]/.test(code.slice(-6)) ? 'Mã quà không bao giờ có số 0, số 1, chữ O và chữ I. Xem lại màn hình của khách.' : 'Xem lại từng ký tự trên màn hình của khách.'}</p></div>`);

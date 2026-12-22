@@ -1,40 +1,43 @@
-/* Velvet and ivory: the game's plum as the one signal, gold only on the velvet field, warm ivory paper.
+/* Aubergine, white cards and one coral signal, after the dashboard template the shop chose (Paces, "luxe").
+   Gold stays on the sign-in page and in the light that uncovers a gift.
    Every colour and face in the admin comes from this file. */
 :root {
   color-scheme: light;
   --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px; --space-4xl: 144px;
-  --text-xs: 0.8125rem; --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.2rem; --text-xl: 1.44rem; --text-2xl: 1.728rem; --text-3xl: 2.074rem; --text-4xl: 2.488rem;
-  --text-display: var(--text-4xl); --text-section: var(--text-2xl); --text-title: var(--text-md);
+  --text-xs: 0.75rem; --text-sm: 0.8125rem; --text-md: 0.875rem; --text-lg: 0.9375rem; --text-xl: 1.125rem; --text-2xl: 1.375rem; --text-3xl: 1.625rem; --text-4xl: 2rem;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --ease-in: cubic-bezier(0.4, 0, 1, 1); --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --dur-micro: 120ms; --dur-short: 220ms; --dur-long: 420ms;
   --z-base: 1; --z-raised: 10; --z-dropdown: 100; --z-sticky: 200; --z-sticky-nav: 300; --z-modal: 400; --z-toast: 500; --z-tooltip: 600;
 
   /* paper and ink */
-  --color-paper: oklch(97.4% 0.007 85);
-  --color-paper-2: oklch(94.6% 0.01 82);
-  --color-paper-3: oklch(91.6% 0.012 80);
-  --color-raised: oklch(99.3% 0.004 85);
-  --color-ink: oklch(22% 0.03 315);
-  --color-ink-2: oklch(39% 0.025 315);
-  --color-muted: oklch(48.5% 0.02 315);
-  --color-rule: oklch(88.6% 0.012 80);
-  --color-edge: oklch(60% 0.018 315);
-  /* the signal: plum, for the primary action, the selection and focus */
-  --color-accent: oklch(42% 0.15 312);
-  --color-accent-hover: oklch(36% 0.13 312);
-  --color-accent-soft: oklch(93.2% 0.028 312);
-  --color-accent-ink: oklch(99.3% 0.004 85);
-  --color-focus: oklch(47% 0.19 312);
-  /* the velvet field: sidebar, bars, the gift counter, the sign-in page */
-  --color-field: oklch(20% 0.035 310);
-  --color-field-2: oklch(25.5% 0.04 310);
-  --color-field-rule: oklch(33% 0.04 310);
-  --color-field-edge: oklch(62% 0.035 305);
-  --color-field-ink: oklch(95.5% 0.012 85);
-  --color-field-ink-2: oklch(81% 0.03 305);
+  --color-paper: oklch(97.2% 0.005 17);
+  --color-paper-2: oklch(95.6% 0.007 320);
+  --color-paper-3: oklch(92.4% 0.009 320);
+  --color-raised: oklch(100% 0 0);
+  --color-ink: oklch(31% 0.025 295);
+  --color-ink-2: oklch(42% 0.022 295);
+  --color-muted: oklch(51.5% 0.02 295);
+  --color-rule: oklch(92.6% 0.007 310);
+  --color-line: oklch(87% 0.01 310);
+  --color-edge: oklch(65% 0.018 310);
+  /* the signal: coral, for the primary action, the current page and focus */
+  --color-accent: oklch(54% 0.18 27);
+  --color-accent-fill: oklch(58.4% 0.168 27); /* as light as it can be with white text on it */
+  --color-accent-hover: oklch(52% 0.165 27);
+  --color-accent-soft: oklch(96.4% 0.016 25);
+  --color-accent-ink: oklch(100% 0 0);
+  --color-focus: oklch(56% 0.19 27);
+  /* the aubergine field: the top bar and the band behind the first cards, the sign-in page */
+  --color-field: oklch(19.5% 0.056 332);
+  --color-field-2: oklch(27% 0.055 332);
+  --color-field-rule: oklch(35% 0.05 332);
+  --color-field-edge: oklch(62% 0.04 328);
+  --color-field-ink: oklch(97% 0.008 20);
+  --color-field-ink-2: oklch(81% 0.028 325);
   --color-seal: oklch(81.5% 0.11 82);
   --color-seal-hover: oklch(87% 0.095 86);
-  --color-seal-ink: oklch(20% 0.035 310);
+  --color-seal-ink: oklch(19.5% 0.056 332);
+  --color-gleam: oklch(76% 0.13 78);
   --color-seal-line: oklch(58% 0.08 78);
   --color-ok-on-field: oklch(83% 0.12 158);
   --color-bad-on-field: oklch(79% 0.11 25);
@@ -58,12 +61,18 @@
   --color-r-epic-soft: oklch(95% 0.025 350);
   --color-r-legendary: oklch(49% 0.1 68);
   --color-r-legendary-soft: oklch(95% 0.035 85);
-  /* charts: past days quiet, today in the signal */
-  --color-chart: oklch(63.5% 0.065 312);
-  --color-scrim: oklch(18% 0.03 310 / 0.52);
-  --color-shade: oklch(20% 0.03 315 / 0.22);
-  --color-hover: oklch(22% 0.03 315 / 0.045);
-  --color-on-field-hover: oklch(95% 0.012 85 / 0.07);
+  /* charts: coral for a series, plum and green beside it where parts are compared */
+  --color-chart: oklch(67.5% 0.155 25);
+  --color-chart-soft: oklch(67.5% 0.155 25 / 0.42);
+  --color-plum: oklch(47% 0.19 332);
+  --color-part-redeemed: oklch(47% 0.19 332);
+  /* green and amber differ in lightness too, so they stay apart for colour-blind viewers */
+  --color-part-active: oklch(58% 0.135 160);
+  --color-part-expired: oklch(78% 0.145 68);
+  --color-scrim: oklch(19.5% 0.056 332 / 0.5);
+  --color-shade: oklch(19.5% 0.056 332 / 0.2);
+  --color-hover: oklch(19.5% 0.056 332 / 0.03);
+  --color-on-field-hover: oklch(97% 0.008 20 / 0.1);
 
   --font-display: "Cormorant Garamond", Georgia, "Times New Roman", serif;
   --font-body: "Be Vietnam Pro", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -71,29 +80,31 @@
   --display-weight: 600;
   --tracking-display: -0.01em;
 
-  --radius-sm: 4px; --radius: 6px; --radius-card: 8px; --radius-pill: 999px;
+  --radius-sm: 4px; --radius: 5px; --radius-card: 6px; --radius-pill: 999px;
+  --shadow-card: 0 4px 9px 0 oklch(19.5% 0.056 332 / 0.05);
   --shadow-pop: 0 16px 40px -12px var(--color-shade), 0 0 0 1px var(--color-hover);
-  --control: 40px; --control-lg: 48px;
-  --side-w: 256px; --tabbar-h: 62px;
+  --control: 36px; --control-lg: 44px;
+  --topbar-h: 65px; --band-h: 215px; --gutter: 20px; --side-w: 256px; --tabbar-h: 62px;
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --color-paper: oklch(16.5% 0.02 310);
-  --color-paper-2: oklch(20% 0.024 310);
-  --color-paper-3: oklch(23.5% 0.027 310);
-  --color-raised: oklch(21.5% 0.025 310);
-  --color-ink: oklch(94% 0.01 85);
-  --color-ink-2: oklch(82% 0.02 305);
-  --color-muted: oklch(72% 0.025 305);
-  --color-rule: oklch(29% 0.025 310);
-  --color-edge: oklch(56% 0.03 305);
-  --color-accent: oklch(75% 0.11 312);
-  --color-accent-hover: oklch(81% 0.09 312);
-  --color-accent-soft: oklch(30% 0.06 312);
-  --color-accent-ink: oklch(17% 0.03 310);
-  --color-focus: oklch(78% 0.13 312);
-  --color-field: oklch(20.5% 0.03 310);
-  --color-field-2: oklch(26% 0.035 310);
+  --color-paper: oklch(17.5% 0.016 325);
+  --color-paper-2: oklch(26.5% 0.022 325);
+  --color-paper-3: oklch(31% 0.024 325);
+  --color-raised: oklch(22% 0.02 325);
+  --color-ink: oklch(93% 0.008 320);
+  --color-ink-2: oklch(82% 0.015 320);
+  --color-muted: oklch(72% 0.02 320);
+  --color-rule: oklch(29.5% 0.022 325);
+  --color-line: oklch(37% 0.024 325);
+  --color-edge: oklch(55% 0.028 325);
+  --color-accent: oklch(74% 0.135 27);
+  --color-accent-fill: oklch(74% 0.135 27);
+  --color-accent-hover: oklch(80% 0.11 27);
+  --color-accent-soft: oklch(30% 0.055 25);
+  --color-accent-ink: oklch(17% 0.03 330);
+  --color-focus: oklch(77% 0.135 27);
+  --color-field: oklch(20.5% 0.05 332);
   --color-success: oklch(80% 0.12 158);
   --color-success-soft: oklch(28% 0.05 158);
   --color-danger: oklch(77% 0.12 25);
@@ -111,7 +122,13 @@
   --color-r-epic-soft: oklch(29% 0.06 350);
   --color-r-legendary: oklch(82% 0.11 82);
   --color-r-legendary-soft: oklch(28% 0.045 75);
-  --color-chart: oklch(50% 0.06 312);
-  --color-shade: oklch(5% 0.01 310 / 0.6);
-  --color-hover: oklch(94% 0.01 85 / 0.05);
+  --color-chart: oklch(68% 0.145 25);
+  --color-chart-soft: oklch(68% 0.145 25 / 0.42);
+  --color-plum: oklch(68% 0.17 332);
+  --color-part-redeemed: oklch(62% 0.19 332);
+  --color-part-active: oklch(68% 0.13 162);
+  --color-part-expired: oklch(86% 0.125 75);
+  --color-shade: oklch(5% 0.01 320 / 0.6);
+  --shadow-card: 0 4px 9px 0 oklch(5% 0.01 320 / 0.2);
+  --color-hover: oklch(97% 0.008 20 / 0.04);
 }

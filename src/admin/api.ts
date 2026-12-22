@@ -49,6 +49,9 @@ export interface Draw {
   test: boolean;
 }
 
+/** How many codes are in each state. */
+export interface CodeCounts { all: number; active: number; redeemed: number; expired: number }
+
 export interface Stats {
   days: { day: string; draws: number; codes: number; redeemed: number }[];
   byPrize: { id: string; name: string; rarity: Rarity; count: number }[];
