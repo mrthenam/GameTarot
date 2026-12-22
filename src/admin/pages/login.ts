@@ -63,6 +63,8 @@ export function renderLogin(app: HTMLElement, shop: Shop, notice: string, done: 
     note.hidden = !msg;
     note.className = `form-note ${bad ? 'bad' : ''}`;
     note.innerHTML = msg ? `${icon(bad ? 'alert' : 'clock', 17)}<span>${esc(msg)}</span>` : '';
+    // a second wrong try shows the note arriving again, so it is clear the answer is new
+    note.getAnimations().forEach((a) => (a.cancel(), a.play()));
   };
   const mark = (...bad: HTMLInputElement[]) => [user, pw].forEach((i) => i.setAttribute('aria-invalid', String(bad.includes(i))));
   if (notice) say(notice, false);

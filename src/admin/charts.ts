@@ -25,7 +25,7 @@ function topRounded(x: number, y: number, w: number, h: number) {
 }
 
 /** Column chart that re-renders on resize. Returns a cleanup function. */
-export function columnChart(host: HTMLElement, cols: Column[], ariaLabel: string, height = 260): () => void {
+export function columnChart(host: HTMLElement, cols: Column[], ariaLabel: string, height = 260, grow = false): () => void {
   host.classList.add('chart');
   let picked = -1;
   let drawnAt = 0;
@@ -46,7 +46,8 @@ export function columnChart(host: HTMLElement, cols: Column[], ariaLabel: string
     const every = Math.max(1, Math.ceil(cols.length / Math.floor(plotW / 50)));
     const last = cols.length - 1;
     const best = cols.reduce((m, c, i) => (c.value > cols[m].value ? i : m), 0);
-    let s = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" tabindex="0" aria-label="${esc(ariaLabel)}"><g class="axis">`;
+    // bars start one after another, the whole cascade within 200 ms however many days are shown
+    let s = `<svg class="${grow ? 'grow' : ''}" style="--step:${Math.min(12, 200 / Math.max(1, cols.length - 1)).toFixed(1)}ms" viewBox="0 0 ${W} ${H}" height="${H}" role="img" tabindex="0" aria-label="${esc(ariaLabel)}"><g class="axis">`;
     for (let v = 0; v <= max + 1e-9; v += step) {
       const y = padT + plotH - (v / max) * plotH;
       s += `<line class="grid-line" x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}"></line><text x="${padL - 9}" y="${y + 4}" text-anchor="end">${fmt(v)}</text>`;
@@ -60,11 +61,12 @@ export function columnChart(host: HTMLElement, cols: Column[], ariaLabel: string
     s += '</g><g>';
     cols.forEach((c, i) => {
       const h = (c.value / max) * plotH;
-      if (h > 0) s += `<path class="bar-mark ${c.today ? 'part' : ''}" data-i="${i}" d="${topRounded(padL + band * i + (band - bw) / 2, padT + plotH - h, bw, h)}"></path>`;
+      if (h > 0) s += `<path class="bar-mark ${c.today ? 'part' : ''}" data-i="${i}" style="--i:${i}" d="${topRounded(padL + band * i + (band - bw) / 2, padT + plotH - h, bw, h)}"></path>`;
     });
     // direct labels only where the eye goes: the best day and today
     for (const i of new Set([best, last])) if (cols[i].value > 0) s += `<text class="value" x="${padL + band * i + band / 2}" y="${padT + plotH - (cols[i].value / max) * plotH - 7}" text-anchor="middle">${fmt(cols[i].value)}</text>`;
     if (top === 0) s += `<text class="none" x="${padL + plotW / 2}" y="${padT + plotH / 2}" text-anchor="middle">Chưa có số liệu trong những ngày này</text>`;
+    grow = false; // a redraw on resize does not grow again
     host.innerHTML = `${s}</g><rect class="hit" x="${padL}" y="0" width="${plotW}" height="${H}"></rect></svg>`;
 
     const svg = host.querySelector('svg')!;

@@ -22,7 +22,7 @@ export function redeemBox(host: HTMLElement, ctx: Ctx, opts: { initial?: string;
   const input = host.querySelector<HTMLInputElement>('#rd-code')!;
   const out = host.querySelector<HTMLElement>('.redeem-out')!;
 
-  const say = (kind: 'no' | 'done', title: string, body: string) => {
+  const say = (kind: 'no' | 'done' | 'done given', title: string, body: string) => {
     out.innerHTML = `<div class="ticket ${kind}"><div class="ticket-head">${icon(kind === 'no' ? 'fail' : 'ok', 19)}<span>${title}</span></div>${body}</div>`;
   };
   const giftOf = (d: Draw) => `<div class="prize">
@@ -37,7 +37,7 @@ export function redeemBox(host: HTMLElement, ctx: Ctx, opts: { initial?: string;
     if (st.key === 'expired') return say('no', 'Mã đã hết hạn', `<div class="ticket-body">${giftOf(d)}${facts(d)}</div>`);
     out.innerHTML = `<div class="ticket ok">
       <div class="ticket-head">${icon('ok', 19)}<span>${d.test ? 'Mã thử, không phải của khách' : 'Mã hợp lệ'}</span></div>
-      <div class="ticket-body">${giftOf(d)}${facts(d)}
+      <div class="ticket-body keep-motion">${giftOf(d)}${facts(d)}
         <button class="btn primary wide" type="button" data-give>${icon('check', 18)}Xác nhận đã giao quà</button>
         <p class="hint">Bấm sau khi đã đưa quà. Mã sẽ không dùng lại được.</p></div></div>`;
     out.querySelector<HTMLButtonElement>('[data-give]')!.addEventListener('click', async (e) => {
@@ -45,7 +45,7 @@ export function redeemBox(host: HTMLElement, ctx: Ctx, opts: { initial?: string;
       b.disabled = true;
       try {
         await api('POST', '/admin/redeem', { code: d.code });
-        say('done', 'Đã đổi quà xong', `<div class="ticket-body">${giftOf(d)}<button class="btn wide" type="button" data-again>Đổi mã khác</button></div>`);
+        say('done given', 'Đã đổi quà xong', `<div class="ticket-body">${giftOf(d)}<button class="btn wide" type="button" data-again>Đổi mã khác</button></div>`);
         const again = out.querySelector<HTMLButtonElement>('[data-again]')!;
         again.addEventListener('click', () => {
           out.innerHTML = '';

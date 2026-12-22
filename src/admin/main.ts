@@ -96,7 +96,7 @@ function renderShell() {
     <button class="skip" data-act="skip">Tới nội dung chính</button>
     <aside class="sidebar">
       ${brand}
-      <nav class="side-nav" aria-label="Menu chính">${links(20)}</nav>
+      <nav class="side-nav" aria-label="Menu chính"><span class="nav-mark" aria-hidden="true" hidden></span>${links(20)}</nav>
       <div class="side-foot">
         <a href="./" target="_blank" rel="noopener">${icon('sparkles', 20)}<span>Mở game</span></a>
         <button class="account" data-act="user" aria-expanded="false"><span class="avatar" data-fill="initials"></span><span><b data-fill="account"></b><small>Tài khoản quản trị</small></span></button>
@@ -107,10 +107,34 @@ function renderShell() {
       <div class="page-head"><div><h1 id="page-title"></h1><p id="page-sub"></p></div><div class="head-actions" id="head-actions"></div></div>
       <div id="view" tabindex="-1"></div>
     </main>
-    <nav class="tabbar" aria-label="Menu chính">${links(22)}</nav>`;
+    <nav class="tabbar" aria-label="Menu chính"><span class="nav-mark" aria-hidden="true" hidden></span>${links(22)}</nav>`;
   fillShell();
   void renderRoute();
 }
+
+/** The current-page marker (one per menu) slides from the page you left to the one you chose. */
+function placeMarks(slide = true) {
+  app.querySelectorAll<HTMLElement>('.nav-mark').forEach((m) => {
+    const a = m.parentElement!.querySelector<HTMLElement>('a[aria-current]');
+    if (!a?.offsetWidth) return; // this menu is not on screen at this width
+    const glide = slide && !m.hidden;
+    m.classList.toggle('live', glide);
+    if (m.parentElement!.classList.contains('side-nav')) {
+      m.style.height = `${a.offsetHeight}px`;
+      m.style.transform = `translateY(${a.offsetTop}px)`;
+    } else m.style.transform = `translateX(${a.offsetLeft + (a.offsetWidth - 44) / 2}px)`; // the mark is 44px wide
+    m.hidden = false;
+    if (!glide) {
+      void m.offsetWidth; // settle in place first, then later moves glide
+      m.classList.add('live');
+    }
+  });
+}
+let resizing = 0;
+addEventListener('resize', () => {
+  cancelAnimationFrame(resizing);
+  resizing = requestAnimationFrame(() => placeMarks(false));
+});
 
 /** Names and the low-stock count change without the page being drawn again. */
 function fillShell() {
@@ -141,6 +165,7 @@ async function renderRoute() {
     if (a.dataset.route === route) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   });
+  placeMarks();
   const r = ROUTES[route];
   document.title = `${r.title} · Quản trị ${gameTitle}`;
   app.querySelector('#page-title')!.textContent = r.title;

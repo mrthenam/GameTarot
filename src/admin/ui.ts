@@ -99,7 +99,17 @@ export function toast(msg: string, kind: 'ok' | 'error' = 'ok') {
   t.className = `toast ${kind === 'error' ? 'error' : ''}`;
   t.innerHTML = `${icon(kind === 'error' ? 'alert' : 'ok', 18)}<span>${esc(msg)}</span>`;
   toastBox.replaceChildren(t); // one at a time, the latest
-  setTimeout(() => t.remove(), kind === 'error' ? 6000 : 3000);
+  setTimeout(() => leave(t), kind === 'error' ? 6000 : 3000);
+}
+
+/** Take an element away with its exit animation (.leaving in admin.css), or at once when motion is reduced. */
+export function leave(el: HTMLElement) {
+  if (!el.isConnected) return;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return el.remove();
+  el.inert = true;
+  el.classList.add('leaving');
+  // gone when every exit animation inside it has finished (or been cancelled), at once if there are none
+  void Promise.allSettled(el.getAnimations({ subtree: true }).map((a) => a.finished)).then(() => el.remove());
 }
 
 // ---------------------------------------------------------------- overlays
@@ -118,7 +128,7 @@ function openOverlay(wrap: HTMLElement, onEscape: () => void) {
   document.documentElement.style.overflow = 'hidden';
   overlays.push(onEscape);
   return () => {
-    wrap.remove();
+    leave(wrap);
     overlays.splice(overlays.indexOf(onEscape), 1);
     behind.forEach((el) => (el.inert = false));
     if (!overlays.length) document.documentElement.style.overflow = '';

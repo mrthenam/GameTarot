@@ -31,6 +31,10 @@ export function renderOverview(view: HTMLElement, ctx: Ctx): Page {
   let stopChart: (() => void) | null = null;
   /** What the chart shows; an automatic refresh with the same figures leaves it alone. */
   let drawn = '';
+  /** Bars grow for the first figures and for a new range, not when a refresh adds today's draws. */
+  let growNext = true;
+  /** Today's figures as last shown, so a figure that changes by itself can be marked. */
+  let shown: string[] | null = null;
 
   view.innerHTML = `
     <div class="page">
@@ -94,6 +98,10 @@ export function renderOverview(view: HTMLElement, ctx: Ctx): Page {
       <div><dt>Khách chơi</dt><dd><div class="big">${fmt(t.playersToday)}</div><div class="meta">Tổng cộng ${fmt(t.players)}</div></dd></div>
       <div><dt>Mã đã phát</dt><dd><div class="big">${fmt(today.codes)}</div></dd></div>
       <div><dt>Quà đã đổi</dt><dd><div class="big">${fmt(today.redeemed)}</div></dd></div>`;
+    const bigs = [...view.querySelectorAll<HTMLElement>('#ov-today .big')];
+    const now = bigs.map((b) => b.textContent ?? '');
+    if (shown) bigs.forEach((b, i) => now[i] !== shown![i] && b.classList.add('changed', 'keep-motion'));
+    shown = now;
 
     const cols: Column[] = stats.days.map((d, i) => ({
       label: dayLabel(d.day),
@@ -103,11 +111,12 @@ export function renderOverview(view: HTMLElement, ctx: Ctx): Page {
       rows: [['Lượt bốc', fmt(d.draws)], ['Mã đã phát', fmt(d.codes)], ['Quà đã đổi', fmt(d.redeemed)]],
     }));
     const total = stats.days.reduce((s, d) => s + d.draws, 0);
-    const now = JSON.stringify(cols);
-    if (now !== drawn) {
-      drawn = now;
+    const figures = JSON.stringify(cols);
+    if (figures !== drawn) {
+      drawn = figures;
       stopChart?.();
-      stopChart = columnChart($('#ov-chart'), cols, `Số lượt bốc mỗi ngày trong ${days} ngày gần nhất, tổng ${fmt(total)} lượt. Dùng phím mũi tên để xem từng ngày.`);
+      stopChart = columnChart($('#ov-chart'), cols, `Số lượt bốc mỗi ngày trong ${days} ngày gần nhất, tổng ${fmt(total)} lượt. Dùng phím mũi tên để xem từng ngày.`, 260, growNext);
+      growNext = false;
       $('#ov-table').innerHTML = columnTable([...cols].reverse(), ['Ngày', 'Lượt bốc', 'Mã đã phát', 'Quà đã đổi']);
     }
 
@@ -156,6 +165,7 @@ export function renderOverview(view: HTMLElement, ctx: Ctx): Page {
   });
   view.querySelectorAll<HTMLButtonElement>('[data-days]').forEach((b) => b.addEventListener('click', () => {
     days = Number(b.dataset.days);
+    growNext = true;
     view.querySelectorAll('[data-days]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
     void load().catch(() => {});
   }));
