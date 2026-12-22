@@ -245,7 +245,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .wallet img { width: 54px; height: 54px; object-fit: contain; }
 .w-main { flex: 1; min-width: 0; }
 .w-name { font-weight: 700; }
-.w-name em { font-style: normal; font-size: 11px; color: var(--tier); border: 1px solid var(--tier); border-radius: 999px; padding: 1px 7px; margin-left: 4px; }
+.w-name em { display: inline-block; white-space: nowrap; font-style: normal; font-size: 11px; color: var(--tier); border: 1px solid var(--tier); border-radius: 999px; padding: 1px 7px; margin-left: 4px; }
 .w-desc { font-size: 13px; color: var(--ink-dim); }
 .w-meta { font-size: 12px; color: #9d8fb0; margin-top: 2px; }
 .w-code { font-family: ui-monospace, Consolas, monospace; font-weight: 700; letter-spacing: .08em; color: #fff3cf; border: 1.5px dashed var(--gold); background: rgba(232,196,111,.08); border-radius: 10px; padding: 8px 10px; transition: color .2s, border-color .2s, background .2s; }
@@ -269,6 +269,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 .toast {
   position: absolute; left: 50%; top: 80px; transform: translate(-50%, -10px); padding: 10px 18px; border-radius: 999px;
+  width: max-content; max-width: calc(100% - 32px); text-align: center; /* left: 50% alone would leave it half the screen */
   background: rgba(250, 240, 220, .95); color: #2b1838; font-weight: 600; opacity: 0; transition: opacity .3s, transform .3s;
 }
 .toast.on { opacity: 1; transform: translate(-50%, 0); }
@@ -303,6 +304,12 @@ button { font: inherit; color: inherit; cursor: pointer; }
   .cap { font-size: 9px; letter-spacing: .1em; }
   .icon-btn { width: 40px; height: 40px; }
   .hint { font-size: 17px; padding: 9px 18px; }
+}
+
+/* a gift in the bag: the code gets a row of its own, as in the result, so the words keep their width */
+@media (max-width: 600px) {
+  .wallet li { display: grid; grid-template-columns: 54px minmax(0, 1fr); gap: 10px 12px; }
+  .w-code { grid-column: 1 / -1; min-height: 44px; font-size: 16px; }
 }
 
 /* ---------- the player's device asks for less motion ---------- */

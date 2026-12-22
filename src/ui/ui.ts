@@ -567,7 +567,7 @@ export class UI {
             <div class="w-main">
               <div class="w-name">${esc(it.name)} <em>${rar.label}</em></div>
               <div class="w-desc">${esc(it.desc)}</div>
-              <div class="w-meta">Lá ${esc(TAROT[it.cardId].nameVi)} · ${fmtDate(it.at)}${it.expires ? ` · HSD ${fmtDate(it.expires)}` : ''}${expired ? ' · Đã hết hạn' : ''}</div>
+              <div class="w-meta">Lá ${esc(TAROT[it.cardId].nameVi)} · ${fmtDate(it.at)}${it.expires ? ` · HSD&nbsp;${fmtDate(it.expires)}` : ''}${expired ? ' · Đã hết hạn' : ''}</div>
             </div>
             <button class="w-code" data-copy="${esc(it.code ?? '')}">${esc(it.code ?? '')}</button>
           </li>`;
