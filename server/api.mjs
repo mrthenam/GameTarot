@@ -268,6 +268,7 @@ export function createApi(opts = {}) {
     return {
       settings: settings(),
       prizes: prizeRows().map(toPrize).map((p) => ({ ...p, wonToday: today[p.id] ?? 0 })),
+      original,
       account: { username: kvGet('admin_user') },
     };
   }
@@ -359,7 +360,8 @@ export function createApi(opts = {}) {
     return n;
   };
 
-  function savePrizes(list) {
+  /** The list as it will be stored; throws with the reason when it cannot be. */
+  function cleanPrizes(list) {
     if (!Array.isArray(list) || !list.length) throw new HttpError(400, 'Cần ít nhất một món quà.');
     const ids = new Set();
     const clean = list.map((p, i) => {
@@ -389,6 +391,11 @@ export function createApi(opts = {}) {
     const fb = fbs[0];
     if (!fb.active || fb.quantity !== null || fb.dailyLimit !== null)
       throw new HttpError(400, `Quà dự phòng "${fb.name}" phải đang bật và không giới hạn số lượng.`);
+    return clean;
+  }
+
+  function savePrizes(list) {
+    const clean = cleanPrizes(list);
     tx(() => {
       const keep = new Map(prizeRows().map((r) => [r.id, r.won]));
       db.exec('DELETE FROM prizes');
@@ -459,8 +466,14 @@ export function createApi(opts = {}) {
   // An empty database takes settings and prizes from config.json. A new `prizePlan` id in
   // config.json replaces the prize list once (won counts kept per id) and applies its pityEvery,
   // so a reworked prize plan reaches every server on its next deploy; admin edits stay otherwise.
+  let original = []; // the prizes of config.json, for "Đặt lại cấu hình gốc" in the admin
   try {
     const raw = readConfig();
+    try {
+      if (Array.isArray(raw.prizes)) original = cleanPrizes(configPrizes(raw)).map(({ pos, ...p }) => ({ ...p, won: 0 }));
+    } catch {
+      /* the list in the file cannot be used: the admin then has no reset button */
+    }
     const plan = typeof raw.prizePlan === 'string' && raw.prizePlan.trim() ? raw.prizePlan.trim() : null;
     if (!db.prepare('SELECT COUNT(*) AS n FROM prizes').get().n) {
       const st = { ...DEFAULT_SETTINGS };

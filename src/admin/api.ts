@@ -33,6 +33,8 @@ export interface Settings {
 export interface AdminState {
   settings: Settings;
   prizes: Prize[];
+  /** The prizes as public/config.json has them, to go back to; empty when that list cannot be used. */
+  original: Prize[];
   account: { username: string };
 }
 

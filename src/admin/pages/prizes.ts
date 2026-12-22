@@ -1,6 +1,7 @@
 // Quà & tỉ lệ: the odds in one sentence, the table of prizes with on/off switches, and the edit drawer.
 import { api, type AdminState, type Prize, type Rarity } from '../api';
 import { confirmDialog, esc, fmt, icon, openDrawer, PRIZE_ICONS, prizeIconUrl, RARITY, rarityBadge, stockOf, toast } from '../ui';
+import { activeSum, balance, sameRates, toPlan, without } from '../rates';
 import type { Ctx } from '../main';
 
 const blank = (): Prize => ({
@@ -15,7 +16,11 @@ function odds(rate: number) {
   return `khoảng 1 trong ${fmt(Math.round(100 / rate))} lượt`;
 }
 
-const activeSum = (list: Prize[]) => list.filter((p) => p.active).reduce((s, p) => s + p.rate, 0);
+/** The same prizes, in the same order, set up the same way (how many were won does not count). */
+const sameSetup = (a: Prize[], b: Prize[]) => sameRates(a, b) && a.every((p, i) => (['id', 'name', 'desc', 'icon', 'rarity', 'quantity', 'dailyLimit', 'voucher', 'extraTurns', 'active', 'fallback'] as const).every((k) => p[k] === b[i][k]));
+
+const RATE_RANGE = 'Tỉ lệ phải từ 0 đến 100%.';
+const NO_ONE = 'Không có món nào khác đang phát để nhận phần còn lại, nên món này phải là 100%.';
 
 function newId(list: Prize[]) {
   const used = new Set(list.map((p) => p.id));
@@ -58,16 +63,19 @@ export function renderPrizes(view: HTMLElement, ctx: Ctx, params: URLSearchParam
     </tr>`;
   };
 
+  const plan = () => Object.fromEntries(ctx.state.original.map((p) => [p.id, p.rate]));
+
   const draw = () => {
     const prizes = ctx.state.prizes;
     view.innerHTML = `<div class="page">${summary(prizes)}
       <section class="card">
-        <div class="card-head"><h2>Danh sách quà <small>(${prizes.length} món, ${prizes.filter((p) => p.active).length} món đang phát)</small></h2></div>
+        <div class="card-head"><h2>Danh sách quà <small>(${prizes.length} món, ${prizes.filter((p) => p.active).length} món đang phát)</small></h2>
+          ${ctx.state.original.length ? `<div class="tools"><button class="btn" data-act="original">${icon('reset', 16)}Đặt lại cấu hình gốc</button></div>` : ''}</div>
         <div class="table-wrap"><table class="table stack-sm">
           <thead><tr><th>Món quà</th><th>Tỉ lệ trúng</th><th>Còn lại</th><th class="right">Trúng hôm nay</th><th>Đang phát</th><th><span class="visually-hidden">Sửa, xóa</span></th></tr></thead>
           <tbody>${prizes.map(row).join('')}</tbody>
         </table></div>
-        <div class="card-foot"><span>Món hết giải, đủ số trong ngày hoặc tạm ngừng sẽ nhường phần của mình cho quà dự phòng.</span></div>
+        <div class="card-foot"><span>Món hết giải, đủ số trong ngày hoặc tạm ngừng sẽ nhường phần của mình cho quà dự phòng.</span><span>Tổng tỉ lệ đang phát <b class="num">${fmt(activeSum(prizes), 4)}%</b></span></div>
       </section></div>`;
   };
 
@@ -81,7 +89,15 @@ export function renderPrizes(view: HTMLElement, ctx: Ctx, params: URLSearchParam
   const edit = (index: number | null) => {
     const list = ctx.state.prizes;
     const p: Prize = index === null ? { ...blank(), id: newId(list) } : { ...list[index] };
-    const otherSum = activeSum(list.filter((_, j) => j !== index));
+    /** The whole list with this prize as `next`. A new rate makes the others share what is left of 100%. */
+    const withPrize = (next: Prize) => {
+      const all = list.map((x, j) => (j === index ? next : next.fallback ? { ...x, fallback: false } : { ...x }));
+      if (index === null) all.push(next);
+      const had = index !== null && p.active ? p.rate : 0;
+      const moved = next.active && (next.rate !== had || activeSum(all) > 100);
+      return { moved, all: moved ? balance(all, next.id, plan()) : all };
+    };
+    const readRate = (v: unknown) => Math.round((Number(v) || 0) * 10000) / 10000;
     const icons = Object.entries(PRIZE_ICONS).map(([k, label]) => `
       <label title="${label}"><input type="radio" name="icon" value="${k}" ${k === p.icon ? 'checked' : ''} aria-label="${label}"><span><img src="${prizeIconUrl(k)}" alt="" loading="lazy"></span></label>`).join('');
     const rarities = (Object.keys(RARITY) as Rarity[]).map((k) => `<option value="${k}" ${k === p.rarity ? 'selected' : ''}>${RARITY[k]}</option>`).join('');
@@ -98,7 +114,8 @@ export function renderPrizes(view: HTMLElement, ctx: Ctx, params: URLSearchParam
           <span class="hint">Để trống nếu không giới hạn.</span></div>
         <div class="field span-2"><label for="f-rate">Tỉ lệ trúng</label>
           <div class="input-group"><input class="input num" id="f-rate" name="rate" type="number" inputmode="decimal" min="0" max="100" step="0.0001" value="${p.rate}" aria-describedby="rate-hint"><span class="suffix">%</span></div>
-          <span class="hint" id="rate-hint" aria-live="polite"></span></div>
+          <span class="hint" id="rate-hint" aria-live="polite"></span>
+          <div id="rebalance"></div></div>
         <h3 class="section-title span-2">Cách hiển thị</h3>
         <div class="field span-2"><label for="f-desc">Mô tả cho khách</label>
           <textarea class="textarea" id="f-desc" name="desc" placeholder="Hiện trên thẻ quà khi khách trúng">${esc(p.desc)}</textarea></div>
@@ -127,11 +144,19 @@ export function renderPrizes(view: HTMLElement, ctx: Ctx, params: URLSearchParam
       const fb = input('[name=fallback]').checked;
       for (const q of ['#f-qty', '#f-daily', '[name=active]']) input(q).disabled = fb;
       if (fb) input('[name=active]').checked = true;
-      const rate = Number(input('#f-rate').value) || 0;
-      const total = otherSum + (input('[name=active]').checked ? rate : 0);
-      el('#rate-hint').innerHTML = total > 100.0001
-        ? `<span class="hint bad">Tổng các món sẽ là ${fmt(total, 4)}%, vượt 100%. Món này chỉ đặt được tối đa ${fmt(Math.max(0, 100 - otherSum), 4)}%.</span>`
-        : `${odds(rate).replace(/^k/, 'K')}. Đặt được tối đa ${fmt(Math.max(0, 100 - otherSum), 4)}%.`;
+      const rate = readRate(input('#f-rate').value);
+      const valid = rate >= 0 && rate <= 100;
+      const { moved, all } = withPrize({ ...p, rate: valid ? rate : p.rate, active: input('[name=active]').checked, fallback: fb });
+      el('#rate-hint').innerHTML = !valid ? `<span class="hint bad">${RATE_RANGE}</span>`
+        : !all ? `<span class="hint bad">${NO_ONE}</span>`
+        : `${odds(rate).replace(/^k/, 'K')}. ${moved ? 'Các món còn lại tự đổi để tổng đủ 100%.' : 'Đổi số này thì các món còn lại tự đổi theo cho đủ 100%.'}`;
+      const was = new Map(list.map((x) => [x.id, x.rate]));
+      const others = valid && moved && all ? all.filter((x) => x.id !== p.id && x.active) : [];
+      const differ = others.filter((x) => x.rate !== was.get(x.id));
+      el('#rebalance').innerHTML = !differ.length ? '' : `<table class="table mini rebalance">
+        <thead><tr><th>Món còn lại</th><th class="right">Đang đặt</th><th class="right">Sẽ thành</th></tr></thead>
+        <tbody>${differ.map((x) => `<tr><td>${esc(x.name)}</td><td class="right num">${fmt(was.get(x.id)!, 4)}%</td><td class="right num"><b>${fmt(x.rate, 4)}%</b></td></tr>`).join('')}</tbody>
+        <tfoot><tr><td colspan="2">${differ.length < others.length ? `${others.length - differ.length} món khác giữ nguyên. ` : ''}Tổng mọi món đang phát</td><td class="right num"><b>${fmt(activeSum(all!), 4)}%</b></td></tr></tfoot></table>`;
       const qty = input('#f-qty').value;
       el('#qty-hint').textContent = p.won === 0 ? 'Để trống nếu không giới hạn.' : qty !== '' && !fb ? `Đã trúng ${fmt(p.won)}, còn ${fmt(Math.max(0, Number(qty) - p.won))}.` : `Đã trúng ${fmt(p.won)}.`;
     };
@@ -161,7 +186,7 @@ export function renderPrizes(view: HTMLElement, ctx: Ctx, params: URLSearchParam
         desc: String(fd.get('desc') ?? '').trim(),
         icon: String(fd.get('icon') ?? p.icon),
         rarity: String(fd.get('rarity')) as Rarity,
-        rate: Number(fd.get('rate')) || 0,
+        rate: readRate(fd.get('rate')),
         quantity: fb ? null : num('quantity'),
         dailyLimit: fb ? null : num('dailyLimit'),
         extraTurns: Number(fd.get('extraTurns')) || 0,
@@ -174,16 +199,18 @@ export function renderPrizes(view: HTMLElement, ctx: Ctx, params: URLSearchParam
         input('#f-name').setAttribute('aria-invalid', 'true');
         return input('#f-name').focus();
       }
-      let all = ctx.state.prizes.map((x) => ({ ...x }));
-      if (next.fallback) all = all.map((x) => ({ ...x, fallback: false }));
-      const at = index === null ? -1 : all.findIndex((x) => x.id === p.id);
-      if (at < 0) all.push(next);
-      else all[at] = next;
+      const { moved, all } = withPrize(next);
+      const wrong = next.rate < 0 || next.rate > 100 ? RATE_RANGE : !all ? NO_ONE : '';
+      if (wrong || !all) {
+        fail(wrong);
+        input('#f-rate').setAttribute('aria-invalid', 'true');
+        return input('#f-rate').focus();
+      }
       btn.disabled = true;
       try {
-        await save(all, index === null ? `Đã thêm “${next.name}”` : `Đã lưu “${next.name}”`);
+        await save(all, `${index === null ? 'Đã thêm' : 'Đã lưu'} “${next.name}”${moved ? ', các món còn lại đã cân cho đủ 100%' : ''}`);
         d.close();
-        view.querySelector<HTMLElement>(`tr[data-i="${at < 0 ? all.length - 1 : at}"] [data-act=edit]`)?.focus();
+        view.querySelector<HTMLElement>(`tr[data-i="${index ?? all.length - 1}"] [data-act=edit]`)?.focus();
       } catch (e) {
         fail((e as Error).message);
         btn.disabled = false;
@@ -195,18 +222,54 @@ export function renderPrizes(view: HTMLElement, ctx: Ctx, params: URLSearchParam
     });
   };
 
+  /** Back to config.json: the whole list, or only the odds when more than the odds was changed. */
+  const resetToOriginal = async () => {
+    const now = ctx.state.prizes;
+    const { original } = ctx.state;
+    if (sameSetup(now, original)) return toast('Đang đúng cấu hình gốc, không cần đặt lại');
+    const names = (list: Prize[]) => list.map((p) => `“${esc(p.name)}”`).join(', '); // the dialog takes HTML
+    const added = now.filter((p) => !original.some((o) => o.id === p.id));
+    const missing = original.filter((o) => !now.some((p) => p.id === o.id));
+    const rates = toPlan(now, plan());
+    const onlyRates = sameSetup(rates, original);
+    const askWhich = !onlyRates && !sameRates(rates, now);
+    const all = `Tên, hình, tỉ lệ, số giải, giới hạn mỗi ngày và công tắc bật/tắt của mọi món trở về như ban đầu.${added.length ? ` Món thêm sau sẽ bị xóa: ${names(added)}.` : ''}${missing.length ? ` Món đã xóa trở lại: ${names(missing)}.` : ''}`;
+    const odd = `Giữ nguyên tên, số giải và công tắc bật/tắt.${added.length ? ` Món thêm sau về 0%: ${names(added)}.` : ''}`;
+    let scope = 'all';
+    const answer = confirmDialog({
+      title: 'Đặt lại cấu hình gốc?',
+      body: `${onlyRates ? '<p>Tỉ lệ trúng của mọi món trở về như ban đầu.</p>' : !askWhich ? `<p>${all}</p>` : `<div class="choices">
+          <label><input type="radio" name="scope" value="all" checked><span><b>Toàn bộ danh sách quà</b><span class="hint">${all}</span></span></label>
+          <label><input type="radio" name="scope" value="rates"><span><b>Chỉ tỉ lệ trúng</b><span class="hint">${odd}</span></span></label></div>`}
+        <p class="hint">Số đã trúng, lịch sử bốc, mã quà đã phát và trang Cài đặt không đổi.</p>`,
+      ok: 'Đặt lại', danger: true,
+    });
+    document.querySelector('.modal .choices')?.addEventListener('change', (e) => {
+      scope = (e.target as HTMLInputElement).value;
+    });
+    if (!(await answer)) return;
+    try {
+      if (scope === 'rates') await save(rates, 'Tỉ lệ trúng đã về như ban đầu');
+      else await save(original, 'Đã đặt lại cấu hình gốc');
+      view.querySelector<HTMLElement>('[data-act=original]')?.focus({ preventScroll: true });
+    } catch (ex) {
+      toast((ex as Error).message, 'error');
+    }
+  };
+
   view.addEventListener('click', async (e) => {
     const t = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
+    if (t?.dataset.act === 'original') return void resetToOriginal();
     const tr = t?.closest<HTMLElement>('tr[data-i]');
     if (!t || !tr) return;
     const i = Number(tr.dataset.i);
     const p = ctx.state.prizes[i];
     if (t.dataset.act === 'edit') edit(i);
     else if (t.dataset.act === 'delete') {
-      const ok = await confirmDialog({ title: `Xóa “${p.name}”?`, body: 'Món này sẽ không còn trong danh sách. Khách đã có mã vẫn đổi được quà. Nếu chỉ muốn dừng một thời gian, hãy tắt “Đang phát”.', ok: 'Xóa món quà', danger: true });
+      const ok = await confirmDialog({ title: `Xóa “${p.name}”?`, body: 'Món này sẽ không còn trong danh sách. Phần tỉ lệ của món chuyển sang quà dự phòng. Khách đã có mã vẫn đổi được quà. Nếu chỉ muốn dừng một thời gian, hãy tắt “Đang phát”.', ok: 'Xóa món quà', danger: true });
       if (!ok) return;
       try {
-        await save(ctx.state.prizes.filter((x) => x.id !== p.id), `Đã xóa “${p.name}”`);
+        await save(without(ctx.state.prizes, p.id), `Đã xóa “${p.name}”`);
       } catch (ex) {
         toast((ex as Error).message, 'error');
       }
@@ -216,9 +279,11 @@ export function renderPrizes(view: HTMLElement, ctx: Ctx, params: URLSearchParam
     const t = e.target as HTMLInputElement;
     if (t.dataset.act !== 'toggle') return;
     const i = Number(t.closest<HTMLElement>('tr')!.dataset.i);
-    const list = ctx.state.prizes.map((x, j) => (j === i ? { ...x, active: t.checked } : { ...x }));
+    let list = ctx.state.prizes.map((x, j) => (j === i ? { ...x, active: t.checked } : { ...x }));
+    const over = t.checked && activeSum(list) > 100; // the others took its share while it was paused
+    if (over) list = balance(list, list[i].id, plan()) ?? list;
     try {
-      await save(list, t.checked ? `Đã bật “${list[i].name}”` : `Đã tạm ngừng “${list[i].name}”`);
+      await save(list, t.checked ? `Đã bật “${list[i].name}”${over ? ', các món còn lại đã cân cho đủ 100%' : ''}` : `Đã tạm ngừng “${list[i].name}”`);
       view.querySelector<HTMLElement>(`tr[data-i="${i}"] [data-act=toggle]`)?.focus({ preventScroll: true });
     } catch (ex) {
       t.checked = !t.checked;
