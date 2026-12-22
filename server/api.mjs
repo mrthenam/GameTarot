@@ -33,6 +33,15 @@ const DEFAULT_SETTINGS = {
   redeemNote: 'Đưa mã này cho nhân viên khi thanh toán để nhận quà.',
 };
 
+// The 22 cards. The server picks each player's cards, because collecting them earns gifts.
+const CARDS = 22;
+/** How much likelier a card the player does not have yet is than one they do. */
+const NEW_CARD = 2.5;
+/** Cards that suit a big win; the same list as LUCKY_CARDS in src/data/tarot.ts. */
+const LUCKY_CARDS = [10, 17, 19, 21, 3, 7];
+/** Draws it takes on average to have `n` different cards. */
+const drawsFor = (n) => Array.from({ length: n }, (_, k) => 1 + k / (NEW_CARD * (CARDS - k))).reduce((s, x) => s + x, 0);
+
 class HttpError extends Error {
   constructor(status, message) {
     super(message);
@@ -87,7 +96,19 @@ export function createApi(opts = {}) {
     CREATE INDEX IF NOT EXISTS draws_day ON draws(day, prize_id);
     CREATE INDEX IF NOT EXISTS draws_codes ON draws(at, id, test, redeemed_at, expires, code) WHERE code IS NOT NULL;
     CREATE TABLE IF NOT EXISTS players (id TEXT PRIMARY KEY, streak INTEGER NOT NULL DEFAULT 0, draws INTEGER NOT NULL DEFAULT 0, last INTEGER);
+    CREATE TABLE IF NOT EXISTS player_cards (player TEXT NOT NULL, card INTEGER NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (player, card)) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS milestones (
+      cards INTEGER PRIMARY KEY, name TEXT NOT NULL, desc TEXT NOT NULL DEFAULT '', icon TEXT NOT NULL, rarity TEXT NOT NULL,
+      quantity INTEGER, won INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE TABLE IF NOT EXISTS claims (player TEXT NOT NULL, cards INTEGER NOT NULL, draw_id INTEGER NOT NULL, PRIMARY KEY (player, cards)) WITHOUT ROWID;
   `);
+  // columns added after the first release
+  const addColumn = (table, name, type) => {
+    if (!db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
+  };
+  addColumn('players', 'next_card', 'INTEGER'); // told to the game ahead, so its picture is ready
+  addColumn('draws', 'milestone', 'INTEGER NOT NULL DEFAULT 0'); // 7, 14 or 22: a gift for collecting cards, not a draw
 
   const kvGet = (k) => db.prepare('SELECT v FROM kv WHERE k = ?').get(k)?.v;
   const kvSet = (k, v) => db.prepare('INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').run(k, v);
@@ -174,8 +195,88 @@ export function createApi(opts = {}) {
     db.prepare('SELECT prize_id AS id, COUNT(*) AS n FROM draws WHERE day = ? AND test = 0 GROUP BY prize_id').all(day).map((r) => [r.id, r.n]),
   );
 
+  // ---------------------------------------------------------------- cards and the gifts for collecting them
+  const cardsOf = (player) => Object.fromEntries(db.prepare('SELECT card, n FROM player_cards WHERE player = ?').all(player).map((r) => [r.card, r.n]));
+  const addCards = (player, card, n) => db.prepare(`INSERT INTO player_cards (player, card, n) VALUES (?, ?, ?)
+    ON CONFLICT(player, card) DO UPDATE SET n = n + excluded.n`).run(player, card, n);
+  const isCard = (c) => Number.isInteger(c) && c >= 0 && c < CARDS;
+
+  /** Cards not collected yet are favoured; `lucky` favours the ones that suit a big win. */
+  function chooseCard(have, lucky = 1) {
+    const w = Array.from({ length: CARDS }, (_, c) => (have[c] ? 1 : NEW_CARD) * (LUCKY_CARDS.includes(c) ? lucky : 1));
+    let r = Math.random() * w.reduce((s, x) => s + x, 0);
+    for (let c = 0; c < CARDS; c++) if ((r -= w[c]) < 0) return c;
+    return CARDS - 1;
+  }
+
+  const milestoneRows = () => db.prepare('SELECT * FROM milestones ORDER BY cards').all();
+  const leftOf = (m) => (m.quantity === null ? null : Math.max(0, m.quantity - m.won));
+  const publicMilestones = () => milestoneRows().filter((m) => m.active)
+    .map((m) => ({ cards: m.cards, name: m.name, desc: m.desc, icon: m.icon, rarity: m.rarity, left: leftOf(m) }));
+
+  function newCode() {
+    const exists = db.prepare('SELECT 1 FROM draws WHERE code = ?');
+    const { codePrefix } = settings();
+    let code;
+    do code = `${codePrefix}-${Array.from({ length: 6 }, () => CODE_CHARS[randomInt(CODE_CHARS.length)]).join('')}`;
+    while (exists.get(code));
+    return code;
+  }
+
+  /**
+   * What the server knows about a player's cards. `local`: the collection on their phone. Draws made
+   * before the server kept cards are filled in from it, never more cards than such draws.
+   */
+  function playerState(player, local) {
+    return tx(() => {
+      const pl = db.prepare('SELECT * FROM players WHERE id = ?').get(player);
+      const have = cardsOf(player);
+      let missing = pl ? pl.draws - Object.values(have).reduce((s, n) => s + n, 0) : 0;
+      if (missing > 0 && local && typeof local === 'object') {
+        for (const [k, n] of Object.entries(local)) {
+          const card = Number(k);
+          const more = Math.min(missing, (Number.isInteger(n) ? n : 0) - (have[card] ?? 0));
+          if (!isCard(card) || more <= 0) continue;
+          addCards(player, card, more);
+          have[card] = (have[card] ?? 0) + more;
+          missing -= more;
+        }
+      }
+      let nextCard = pl?.next_card ?? null;
+      if (pl && nextCard === null) {
+        nextCard = chooseCard(have);
+        db.prepare('UPDATE players SET next_card = ? WHERE id = ?').run(nextCard, player);
+      }
+      const claimed = db.prepare('SELECT cards FROM claims WHERE player = ?').all(player).map((r) => r.cards);
+      return { cards: have, nextCard, claimed, milestones: publicMilestones() };
+    });
+  }
+
+  /** Hand out the gift for having `cards` different cards: once per player, and asking again shows the same code. */
+  function claim(player, cards) {
+    return tx(() => {
+      const m = Number.isInteger(cards) && db.prepare('SELECT * FROM milestones WHERE cards = ?').get(cards);
+      if (!m) throw new HttpError(404, 'Không có mốc quà này.');
+      const gift = (r) => ({ milestone: cards, name: r.prize_name, desc: m.desc, icon: m.icon, rarity: r.rarity, code: r.code, expires: r.expires, at: r.at });
+      const before = db.prepare('SELECT d.* FROM claims c JOIN draws d ON d.id = c.draw_id WHERE c.player = ? AND c.cards = ?').get(player, cards);
+      if (before) return gift(before);
+      const have = Object.keys(cardsOf(player)).length;
+      if (have < cards) throw new HttpError(409, `Bạn mới sưu tầm được ${have}/${cards} lá.`);
+      if (!m.active) throw new HttpError(409, 'Phần thưởng này đang tạm ngừng phát.');
+      if (leftOf(m) === 0) throw new HttpError(409, 'Phần thưởng này đã phát hết.');
+      const at = Date.now();
+      const { voucherDays } = settings();
+      const row = db.prepare(`INSERT INTO draws (at, day, player, prize_id, prize_name, rarity, code, expires, milestone)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`).get(at, dayOf(at), player, `moc:${cards}`, m.name, m.rarity, newCode(), voucherDays > 0 ? at + voucherDays * DAY_MS : null, cards);
+      db.prepare('INSERT INTO claims (player, cards, draw_id) VALUES (?, ?, ?)').run(player, cards, row.id);
+      db.prepare('UPDATE milestones SET won = won + 1 WHERE cards = ?').run(cards);
+      return gift(row);
+    });
+  }
+
   // ---------------------------------------------------------------- the draw
-  function draw(player, force) {
+  /** `asked`: the card the game has ready for a player the server has not dealt to yet (their first). */
+  function draw(player, asked, { force, forceCard } = {}) {
     return tx(() => {
       const now = Date.now();
       const day = dayOf(now);
@@ -225,20 +326,24 @@ export function createApi(opts = {}) {
         prize = weighted(pool);
       }
 
-      let code = null;
-      if (prize.voucher) {
-        const exists = db.prepare('SELECT 1 FROM draws WHERE code = ?');
-        do code = `${st.codePrefix}-${Array.from({ length: 6 }, () => CODE_CHARS[randomInt(CODE_CHARS.length)]).join('')}`;
-        while (exists.get(code));
-      }
+      const code = prize.voucher ? newCode() : null;
       const expires = prize.voucher && st.voucherDays > 0 ? now + st.voucherDays * DAY_MS : null;
       db.prepare(`INSERT INTO draws (at, day, player, prize_id, prize_name, rarity, code, expires, pity, test)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(now, day, player, prize.id, prize.name, prize.rarity, code, expires, pityTriggered ? 1 : 0, test ? 1 : 0);
       if (!test) db.prepare('UPDATE prizes SET won = won + 1 WHERE id = ?').run(prize.id);
       const streak = TIER[prize.rarity] >= 1 ? 0 : pl.streak + 1;
-      db.prepare(`INSERT INTO players (id, streak, draws, last) VALUES (?, ?, 1, ?)
-        ON CONFLICT(id) DO UPDATE SET streak = excluded.streak, draws = draws + 1, last = excluded.last`).run(player, streak, now);
-      return { prize: publicPrize(prize), code, expires, at: now, pityTriggered, streak };
+
+      // the card says nothing about the prize; a big win swaps it for a "lucky" one
+      const have = cardsOf(player);
+      const card = dev && isCard(forceCard) ? forceCard
+        : TIER[prize.rarity] >= 2 ? chooseCard(have, 4)
+        : pl.next_card ?? (isCard(asked) ? asked : chooseCard(have));
+      addCards(player, card, 1);
+      have[card] = (have[card] ?? 0) + 1;
+      const nextCard = chooseCard(have);
+      db.prepare(`INSERT INTO players (id, streak, draws, last, next_card) VALUES (?, ?, 1, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET streak = excluded.streak, draws = draws + 1, last = excluded.last, next_card = excluded.next_card`).run(player, streak, now, nextCard);
+      return { prize: publicPrize(prize), code, expires, at: now, pityTriggered, streak, card, nextCard };
     });
   }
 
@@ -269,13 +374,14 @@ export function createApi(opts = {}) {
       settings: settings(),
       prizes: prizeRows().map(toPrize).map((p) => ({ ...p, wonToday: today[p.id] ?? 0 })),
       original,
+      milestones: milestoneRows().map((m) => ({ ...m, active: !!m.active, draws: drawsFor(m.cards) })),
       account: { username: kvGet('admin_user') },
     };
   }
 
   /** Draws per day and prize. Finished days never change, so they are counted once and kept: with two
    *  million draws a full count takes over a second, and every player's draw would wait for it. */
-  const COUNT_DAYS = `SELECT day, prize_id AS id, prize_name AS name, rarity, COUNT(*) AS n, COUNT(code) AS codes FROM draws
+  const COUNT_DAYS = `SELECT day, prize_id AS id, prize_name AS name, rarity, MAX(milestone) AS milestone, COUNT(*) AS n, COUNT(code) AS codes FROM draws
     WHERE test = 0 AND day`;
   let past = { today: '', rows: [] };
   function countByDay(today) {
@@ -293,11 +399,12 @@ export function createApi(opts = {}) {
     const byPrize = new Map();
     let draws = 0;
     for (const r of countByDay(today)) {
-      draws += r.n;
       const d = byDay.get(r.day);
+      if (d) d.codes += r.codes;
+      if (r.milestone) continue; // a gift for collecting cards: its code counts, but nobody drew it
+      draws += r.n;
       if (!d) continue;
       d.draws += r.n;
-      d.codes += r.codes;
       const p = byPrize.get(r.id) ?? { id: r.id, name: r.name, rarity: r.rarity, count: 0 };
       p.count += r.n;
       byPrize.set(r.id, p);
@@ -313,7 +420,7 @@ export function createApi(opts = {}) {
       byPrize: [...byPrize.values()].sort((a, b) => b.count - a.count),
       totals: {
         draws,
-        drawsYesterdaySoFar: one('SELECT COUNT(*) AS n FROM draws WHERE test = 0 AND day = ? AND at <= ?', dayOf(now - DAY_MS), now - DAY_MS),
+        drawsYesterdaySoFar: one('SELECT COUNT(*) AS n FROM draws WHERE test = 0 AND milestone = 0 AND day = ? AND at <= ?', dayOf(now - DAY_MS), now - DAY_MS),
         players: one('SELECT COUNT(*) AS n FROM players'),
         playersToday: one('SELECT COUNT(DISTINCT player) AS n FROM draws WHERE test = 0 AND day = ?', today),
       },
@@ -351,6 +458,34 @@ export function createApi(opts = {}) {
     const total = db.prepare(`SELECT COUNT(*) AS n FROM ${CODES} WHERE ${w}`).get(...args).n;
     const rows = db.prepare(`SELECT * FROM ${CODES} WHERE ${w} ORDER BY at DESC, id DESC LIMIT ? OFFSET ?`).all(...args, limit, offset);
     return { draws: rows.map(drawRow), total, counts: codeCounts() };
+  }
+
+  /** Edit the gifts for collecting cards. The milestones themselves (7, 14, 22 cards) are fixed. */
+  function saveMilestones(list) {
+    const known = milestoneRows().map((m) => m.cards);
+    if (!Array.isArray(list) || !known.length) throw new HttpError(400, 'Không có mốc quà nào để lưu.');
+    writeMilestones(list.map((m) => {
+      if (!known.includes(m.cards)) throw new HttpError(400, `Không có mốc ${m.cards} lá.`);
+      return m;
+    }));
+  }
+  function writeMilestones(list) {
+    const clean = list.map((m) => {
+      const cards = Number(m.cards);
+      if (!Number.isInteger(cards) || cards < 1 || cards > CARDS) throw new HttpError(400, `Mốc phải từ 1 đến ${CARDS} lá.`);
+      const name = String(m.name ?? '').trim();
+      if (!name) throw new HttpError(400, `Mốc ${cards} lá chưa có tên quà.`);
+      return {
+        cards, name, desc: String(m.desc ?? '').trim(), icon: ICONS.includes(m.icon) ? m.icon : 'giftbox',
+        rarity: RARITIES.includes(m.rarity) ? m.rarity : 'rare', quantity: intOrNull(m.quantity, 0), active: m.active !== false,
+      };
+    });
+    tx(() => {
+      const put = db.prepare(`INSERT INTO milestones (cards, name, desc, icon, rarity, quantity, active) VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(cards) DO UPDATE SET name = excluded.name, desc = excluded.desc, icon = excluded.icon, rarity = excluded.rarity,
+          quantity = excluded.quantity, active = excluded.active`);
+      for (const m of clean) put.run(m.cards, m.name, m.desc, m.icon, m.rarity, m.quantity, m.active ? 1 : 0);
+    });
   }
 
   const intOrNull = (v, min) => {
@@ -426,6 +561,7 @@ export function createApi(opts = {}) {
   const drawRow = (r) => ({
     id: r.id, at: r.at, player: r.player, prizeId: r.prize_id, prizeName: r.prize_name, rarity: r.rarity,
     code: r.code, expires: r.expires, redeemedAt: r.redeemed_at, pity: !!r.pity, test: !!r.test,
+    milestone: r.milestone,
   });
 
   // ---------------------------------------------------------------- http
@@ -489,6 +625,8 @@ export function createApi(opts = {}) {
       kvSet('prize_plan', plan);
       log(`[tarot] Đã áp dụng bộ quà "${plan}" từ public/config.json`);
     }
+    // The gifts for collecting cards start from the file too; after that they are edited in the admin.
+    if (Array.isArray(raw.milestones) && !milestoneRows().length) writeMilestones(raw.milestones);
     // A new `brandPlan` id renames the game once (title, shop name, subtitle); the admin can still edit them.
     const brand = typeof raw.brandPlan === 'string' && raw.brandPlan.trim() ? raw.brandPlan.trim() : null;
     if (brand && kvGet('brand_plan') !== brand) {
@@ -515,9 +653,10 @@ export function createApi(opts = {}) {
         const shift = seed.draws.reduce((m, d) => Math.max(m, d.id), 0);
         db.prepare('UPDATE draws SET id = -(id + ?)').run(shift);
         db.prepare('UPDATE draws SET id = -id').run();
-        const addDraw = db.prepare(`INSERT INTO draws (id, at, day, player, prize_id, prize_name, rarity, code, expires, redeemed_at, pity, test)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-        for (const d of seed.draws) addDraw.run(d.id, d.at, d.day, d.player, d.prize_id, d.prize_name, d.rarity, d.code, d.expires, d.redeemed_at, d.pity, d.test);
+        db.prepare('UPDATE claims SET draw_id = draw_id + ?').run(shift);
+        const addDraw = db.prepare(`INSERT INTO draws (id, at, day, player, prize_id, prize_name, rarity, code, expires, redeemed_at, pity, test, milestone)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+        for (const d of seed.draws) addDraw.run(d.id, d.at, d.day, d.player, d.prize_id, d.prize_name, d.rarity, d.code, d.expires, d.redeemed_at, d.pity, d.test, d.milestone ?? 0);
         db.prepare("UPDATE sqlite_sequence SET seq = (SELECT MAX(id) FROM draws) WHERE name = 'draws'").run();
         // someone who played on both: add up their draws, keep the streak of their latest one
         const addPlayer = db.prepare(`INSERT INTO players (id, streak, draws, last) VALUES (?, ?, ?, ?)
@@ -527,6 +666,10 @@ export function createApi(opts = {}) {
         for (const p of seed.players) addPlayer.run(p.id, p.streak, p.draws, p.last);
         const addWon = db.prepare('UPDATE prizes SET won = won + ? WHERE id = ?');
         for (const [id, won] of Object.entries(seed.won)) if (won) addWon.run(won, id);
+        // an export from before the cards were kept has none of these
+        for (const c of seed.cards ?? []) addCards(c.player, c.card, c.n);
+        const addClaim = db.prepare('INSERT OR IGNORE INTO claims (player, cards, draw_id) VALUES (?, ?, ?)');
+        for (const c of seed.claims ?? []) if (addClaim.run(c.player, c.cards, c.draw_id).changes) db.prepare('UPDATE milestones SET won = won + 1 WHERE cards = ?').run(c.cards);
         kvSet('seeded', new Date().toISOString());
       });
       log(`[tarot] Đã nhập dữ liệu cũ: ${seed.draws.length} lượt bốc, ${seed.players.length} người chơi`
@@ -538,6 +681,11 @@ export function createApi(opts = {}) {
     }
   }
 
+  const playerOf = (b) => {
+    if (typeof b.player === 'string' && /^[\w-]{8,64}$/.test(b.player)) return b.player;
+    throw new HttpError(400, 'Thiếu mã người chơi.');
+  };
+
   const handle = async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://x');
     const p = url.pathname.replace(/^.*?\/api\//, '/api/');
@@ -545,14 +693,22 @@ export function createApi(opts = {}) {
     try {
       const m = req.method;
       if (m === 'GET' && p === '/api/config') {
-        return send(res, 200, { settings: settings(), prizes: prizeRows().map(toPrize).filter((x) => x.active).map(publicPrize) });
+        return send(res, 200, { settings: settings(), prizes: prizeRows().map(toPrize).filter((x) => x.active).map(publicPrize), milestones: publicMilestones() });
       }
       if (m === 'POST' && p === '/api/draw') {
         if (!dev) limit(`draw:${ip}`, 300, 10 * 60000);
         const b = await body(req);
-        const player = typeof b.player === 'string' && /^[\w-]{8,64}$/.test(b.player) ? b.player : null;
-        if (!player) throw new HttpError(400, 'Thiếu mã người chơi.');
-        return send(res, 200, draw(player, b.force));
+        return send(res, 200, draw(playerOf(b), b.card, b));
+      }
+      if (m === 'POST' && p === '/api/player') {
+        if (!dev) limit(`player:${ip}`, 600, 10 * 60000);
+        const b = await body(req);
+        return send(res, 200, playerState(playerOf(b), b.cards));
+      }
+      if (m === 'POST' && p === '/api/claim') {
+        if (!dev) limit(`claim:${ip}`, 100, 10 * 60000);
+        const b = await body(req);
+        return send(res, 200, claim(playerOf(b), b.milestone));
       }
       if (m === 'POST' && p === '/api/admin/login') {
         const b = await body(req);
@@ -575,8 +731,12 @@ export function createApi(opts = {}) {
           saveSettings((await body(req)).settings);
           return send(res, 200, adminState());
         }
+        if (m === 'PUT' && p === '/api/admin/milestones') {
+          saveMilestones((await body(req)).milestones);
+          return send(res, 200, adminState());
+        }
         if (m === 'POST' && p === '/api/admin/reset-won') {
-          db.exec('UPDATE prizes SET won = 0');
+          db.exec('UPDATE prizes SET won = 0; UPDATE milestones SET won = 0');
           return send(res, 200, adminState());
         }
         if (m === 'GET' && p === '/api/admin/draws') {

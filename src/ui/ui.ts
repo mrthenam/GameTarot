@@ -1,11 +1,11 @@
 // DOM overlay: HUD, witch speech bubble, hints, result panel, wallet & collection.
 import { clock, ease } from '../core/time';
 import { TAROT } from '../data/tarot';
-import { RARITY, type GameConfig } from '../game/config';
+import { RARITY, type GameConfig, type Milestone } from '../game/config';
 import type { DrawResult, GameState, WalletItem } from '../game/state';
 import type { AudioEngine } from '../audio/audio';
 import { cardBackUrl, cardFaceUrl } from '../scene/cards';
-import { calm } from '../core/feel';
+import { buzz, calm } from '../core/feel';
 import { CURVE, growFrom, play, rise, sheen } from './motion';
 
 const iconModules = import.meta.glob('../assets/icons/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
@@ -29,6 +29,7 @@ const SVG = {
   sound: '<svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg>',
   mute: '<svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="m17 9 5 6m0-6-5 6"/></svg>',
   close: '<svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>',
+  tick: '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
   // two pictures in one: the tick draws itself over the copy sign once the code is copied
   copy: '<svg viewBox="0 0 24 24"><g class="ic-copy"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></g><path class="ic-ok" pathLength="1" d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
 };
@@ -276,8 +277,12 @@ export class UI {
   }
 
   private count(which: 'wallet' | 'col') {
-    if (which === 'col') this.el.colBadge.textContent = `${this.state.collectedCount}/22`;
-    else this.el.walletBadge.textContent = String(this.state.data.wallet.length || '');
+    if (which === 'col') {
+      this.el.colBadge.textContent = `${this.state.collectedCount}/22`;
+      const ready = this.state.rewardReady; // enough cards for a gift: it waits in the bag
+      this.el.walletBtn.classList.toggle('reward', ready);
+      this.el.walletBtn.setAttribute('aria-label', ready ? 'Túi quà, có phần thưởng chờ nhận' : 'Túi quà');
+    } else this.el.walletBadge.textContent = String(this.state.data.wallet.length || '');
   }
 
   /** Where a pocket is on the screen: camera coordinates (-1..1) and its height in px. */
@@ -407,6 +412,7 @@ export class UI {
          <div class="v-meta">${item.expires ? `Hạn dùng ${fmtDate(item.expires)} · ` : ''}${esc(this.cfg.redeemNote)}</div>`
       : '';
     const extra = r.prize.extraTurns > 0 ? `<div class="extra">+${r.prize.extraTurns} lượt bốc đã được cộng</div>` : '';
+    const goal = r.newCard && this.state.milestones.find((m) => m.cards === this.state.collectedCount && this.state.progress(m) === 'ready');
     const next = turnsLeft > 0 ? `Bốc tiếp <span>· còn ${turnsLeft} lượt</span>` : 'Quay lại căn phòng';
     p.innerHTML = `
       <div class="r-head">
@@ -431,12 +437,13 @@ export class UI {
         </div>
         ${extra}${code}
       </div>
+      ${goal ? `<button class="r-goal" data-wallet><img src="${iconUrl(goal.icon)}" alt=""><span><b>Bạn đã đủ ${goal.cards} lá bài!</b> Mở Túi quà để nhận ${esc(goal.name)}.</span></button>` : ''}
       <div class="r-actions">
         <button class="btn primary" data-next>${next}</button>
-        ${item.code ? '<button class="btn ghost" data-wallet>Túi quà</button>' : ''}
+        ${item.code || goal ? `<button class="btn ghost${goal ? ' reward' : ''}" data-wallet>Túi quà</button>` : ''}
       </div>`;
     p.querySelector<HTMLElement>('[data-copy]')?.addEventListener('click', (e) => this.copy(e.currentTarget as HTMLElement));
-    p.querySelector<HTMLElement>('[data-wallet]')?.addEventListener('click', (e) => this.openWallet(e.currentTarget as HTMLElement));
+    p.querySelectorAll<HTMLElement>('[data-wallet]').forEach((b) => b.addEventListener('click', () => this.openWallet(b)));
     p.classList.add('on');
     p.scrollTop = 0;
     const portrait = window.innerWidth < window.innerHeight;
@@ -489,6 +496,10 @@ export class UI {
       rise(q('.v-meta'), box + 0.42, 0.36, 6);
     }
     if (tier) sheen(gift, box + 0.55);
+    const goal = q('.r-goal');
+    if (!goal) return;
+    rise(goal, box + 0.5, 0.5, 14);
+    sheen(goal, box + 0.9);
   }
 
   /** Top of the result panel in px when it sits under the card (portrait), else null. */
@@ -555,7 +566,77 @@ export class UI {
     this.leaving = null;
   }
 
-  openWallet(from: HTMLElement = this.el.walletBtn) {
+  /** The gifts for collecting 7, 14 and all 22 cards, and how far the player is. Empty when none are on offer. */
+  private quest(): string {
+    const { state } = this;
+    const have = state.collectedCount;
+    const list = state.milestones.map((m) => ({ m, at: state.progress(m) }));
+    if (!list.length) return '';
+    const ready = list.filter((x) => x.at === 'ready');
+    const next = list.find((x) => x.at === 'far')?.m;
+    const lead = ready.length ? `Bạn đã sưu tầm đủ ${ready[ready.length - 1].m.cards} lá. ${ready.length > 1 ? `Có ${ready.length} phần thưởng` : 'Phần thưởng'} đang chờ bạn!`
+      : next ? `Sưu tầm thêm ${next.cards - have} lá khác nhau để nhận <b>${esc(next.name)}</b>.`
+      : list.some((x) => x.at === 'out') ? 'Phần thưởng sưu tầm đã phát hết. Cảm ơn bạn đã đồng hành!' : 'Bạn đã nhận trọn quà sưu tầm!';
+    const note = (m: Milestone, at: string) => at === 'got' ? 'Đã nhận, mã ở bên dưới' : at === 'ready' ? 'Đã đủ lá, nhận quà ngay'
+      : at === 'out' ? 'Đã phát hết' : `Còn ${m.cards - have} lá nữa${m.left === null ? '' : `, <span>kho còn ${m.left.toLocaleString('vi-VN')} phần</span>`}`;
+    return `<section class="quest">
+      <div class="q-head"><h3>Quà sưu tầm</h3><span><b>${have}</b>/22 lá</span></div>
+      <p class="sub">${lead}</p>
+      <ol>${list.map(({ m, at }) => `<li class="${at}" style="--tier:${RARITY[m.rarity].color}; --p:${Math.min(1, have / m.cards)}">
+        <span class="q-ring"><img src="${iconUrl(m.icon)}" alt="">${at === 'got' ? SVG.tick : ''}</span>
+        <div class="q-main"><span class="q-cap">${m.cards === 22 ? 'Trọn bộ 22 lá' : `Đủ ${m.cards} lá`}</span><b>${esc(m.name)}</b><span class="q-note">${note(m, at)}</span></div>
+        ${at === 'ready' ? `<button class="btn primary" data-claim="${m.cards}">Nhận quà</button>` : ''}
+      </li>`).join('')}</ol></section>`;
+  }
+
+  private bindQuest(page: HTMLElement) {
+    page.querySelectorAll<HTMLButtonElement>('[data-claim]').forEach((b) => b.addEventListener('click', () => void this.claim(b)));
+  }
+
+  /** The rings fill up to where the player is; a gift that waits catches the light. */
+  private questIn(page: HTMLElement) {
+    page.querySelectorAll<HTMLElement>('.quest li').forEach((li, i) => {
+      rise(li, 0.06 + i * 0.05, 0.36, 14);
+      const ring = li.querySelector<HTMLElement>('.q-ring')!;
+      if (!calm) play(ring, [{ '--p': 0 }, { '--p': li.style.getPropertyValue('--p') }], { dur: 0.9, delay: 0.2 + i * 0.12 });
+      if (li.matches('.ready')) sheen(li, 0.9);
+    });
+  }
+
+  private async claim(btn: HTMLButtonElement) {
+    const m = this.state.milestones.find((x) => x.cards === Number(btn.dataset.claim));
+    if (!m || btn.disabled) return;
+    const page = this.page;
+    btn.disabled = true;
+    btn.textContent = 'Đang mở quà…';
+    try {
+      await this.state.claim(m);
+    } catch (e) {
+      // a fetch that never got through throws a TypeError with an English message
+      this.toast(e instanceof TypeError ? 'Chưa kết nối được, bạn thử lại nhé' : (e as Error).message);
+      await this.state.sync(); // it may have just run out
+      if (this.page === page) this.renewQuest(page!);
+      return;
+    }
+    this.audio.gift();
+    buzz(30);
+    this.refreshCounters();
+    if (this.page !== page || this.leaving) return;
+    this.openWallet(null);
+    this.toast('Quà đã vào Túi quà của bạn');
+  }
+
+  /** The same part again with the latest numbers, where it stands. */
+  private renewQuest(page: HTMLElement) {
+    const old = page.querySelector('.quest');
+    const html = this.quest();
+    if (old) old.outerHTML = html;
+    else page.querySelector('h2')!.insertAdjacentHTML('afterend', html);
+    this.bindQuest(page);
+  }
+
+  /** `from`: the button it opens from; null: it is open already and a gift has just come in. */
+  openWallet(from: HTMLElement | null = this.el.walletBtn) {
     const items = this.state.data.wallet;
     const now = Date.now();
     const list = items.length
@@ -567,18 +648,29 @@ export class UI {
             <div class="w-main">
               <div class="w-name">${esc(it.name)} <em>${rar.label}</em></div>
               <div class="w-desc">${esc(it.desc)}</div>
-              <div class="w-meta">Lá ${esc(TAROT[it.cardId].nameVi)} · ${fmtDate(it.at)}${it.expires ? ` · HSD&nbsp;${fmtDate(it.expires)}` : ''}${expired ? ' · Đã hết hạn' : ''}</div>
+              <div class="w-meta">${it.cardId === null ? `Quà sưu tầm ${it.milestone} lá` : `Lá ${esc(TAROT[it.cardId].nameVi)}`} · ${fmtDate(it.at)}${it.expires ? ` · HSD&nbsp;${fmtDate(it.expires)}` : ''}${expired ? ' · Đã hết hạn' : ''}</div>
             </div>
             <button class="w-code" data-copy="${esc(it.code ?? '')}">${esc(it.code ?? '')}</button>
           </li>`;
         }).join('')
-      : '<p class="empty">Túi quà còn trống. Hãy bốc bài để nhận quà từ vũ trụ!</p>';
-    const page = this.openModal(`<h2>Túi quà của bạn</h2><p class="sub">${esc(this.cfg.redeemNote)}</p><ul class="wallet">${list}</ul>`, from);
+      : '<p class="empty">Chưa có mã quà nào. Hãy bốc bài để nhận quà từ vũ trụ!</p>';
+    const quest = this.quest();
+    const page = this.openModal(`<h2>Túi quà của bạn</h2>${quest}${quest ? '<h3>Mã quà của bạn</h3>' : ''}${items.length || !quest ? `<p class="sub">${esc(this.cfg.redeemNote)}</p>` : ''}<ul class="wallet">${list}</ul>`, from ?? undefined);
+    this.bindQuest(page);
+    if (from) {
+      this.questIn(page);
+      // the server may have given some away since: only a difference is redrawn
+      void this.state.sync().then((ok) => {
+        if (ok && this.page === page && this.quest() !== quest) this.renewQuest(page);
+      });
+    }
     page.querySelectorAll<HTMLElement>('[data-copy]').forEach((b) => b.addEventListener('click', () => this.copy(b)));
     page.querySelectorAll<HTMLElement>('.wallet li').forEach((li, i) => {
-      if (i < 8) rise(li, 0.06 + i * 0.04, 0.36, 14);
+      const fresh = !this.seen.has(items[i]);
+      if (i < 8 && (from || fresh)) rise(li, 0.12 + i * 0.04, 0.36, 14);
       // light runs over what came in since the bag was last open
-      if (!this.seen.has(items[i])) sheen(li, 0.4 + Math.min(i, 8) * 0.08);
+      if (fresh) sheen(li, 0.4 + Math.min(i, 8) * 0.08);
+      if (fresh && !from) window.setTimeout(() => li.scrollIntoView({ block: 'nearest', behavior: calm ? 'auto' : 'smooth' }), calm ? 0 : 260);
       this.seen.add(items[i]);
     });
   }
@@ -641,7 +733,11 @@ export class UI {
         : `<div class="c-item"><img src="${cardBackUrl}" alt="" loading="lazy"><span class="c-name">${c.numeral} · ???</span></div>`;
     }).join('');
     const was = back?.img.getBoundingClientRect();
-    const page = this.openModal(`<h2>Bộ sưu tập Ẩn Chính</h2><p class="sub">Đã thu thập ${this.state.collectedCount}/22 lá. Bốc bài mỗi ngày để hoàn thành bộ bài!</p><div class="collection">${grid}</div>`, back ? undefined : this.el.colBtn);
+    const have = this.state.collectedCount;
+    const next = this.state.milestones.find((m) => this.state.progress(m) === 'far');
+    const goal = this.state.rewardReady ? 'Phần thưởng sưu tầm đang chờ bạn trong Túi quà!'
+      : next ? `Thêm ${next.cards - have} lá nữa để nhận <b>${esc(next.name)}</b>.` : have < 22 ? 'Bốc bài mỗi ngày để hoàn thành bộ bài!' : 'Bạn đã có trọn bộ bài!';
+    const page = this.openModal(`<h2>Bộ sưu tập Ẩn Chính</h2><p class="sub">Đã thu thập ${have}/22 lá. ${goal}</p><div class="collection">${grid}</div>`, back ? undefined : this.el.colBtn);
     if (back) {
       page.scrollTop = this.colScroll;
       play(page, [{ opacity: 0 }, { opacity: 1 }], { dur: 0.2, ease: 'linear' });

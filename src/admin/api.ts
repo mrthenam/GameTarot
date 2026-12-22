@@ -19,6 +19,20 @@ export interface Prize {
   fallback: boolean;
 }
 
+/** The gift for collecting `cards` different cards. */
+export interface Milestone {
+  cards: number;
+  name: string;
+  desc: string;
+  icon: string;
+  rarity: Rarity;
+  quantity: number | null;
+  won: number;
+  active: boolean;
+  /** Draws it takes on average to get there. */
+  draws: number;
+}
+
 export interface Settings {
   gameTitle: string;
   subtitle: string;
@@ -33,6 +47,7 @@ export interface Settings {
 export interface AdminState {
   settings: Settings;
   prizes: Prize[];
+  milestones: Milestone[];
   /** The prizes as public/config.json has them, to go back to; empty when that list cannot be used. */
   original: Prize[];
   account: { username: string };
@@ -49,6 +64,8 @@ export interface Draw {
   redeemedAt: number | null;
   pity: boolean;
   test: boolean;
+  /** 7, 14 or 22 when the code is for collecting that many cards, else 0. */
+  milestone: number;
 }
 
 /** How many codes are in each state. */

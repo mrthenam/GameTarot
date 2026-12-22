@@ -44,7 +44,7 @@ Trên máy tính, bốn trang nằm trên thanh trên cùng, cạnh ô *Kiểm t
 |---|---|
 | Tổng quan | Bốn thẻ số liệu hôm nay: lượt bốc (so với cùng giờ hôm qua), khách chơi, mã đã phát, quà đã đổi. Biểu đồ lượt bốc 7, 14 hoặc 30 ngày kèm đường trung bình (TB), xem được dạng bảng; bên cạnh là món hết hoặc sắp hết (còn từ 10% trở xuống), bấm *Thêm số giải* là mở đúng món đó. Ô đổi quà. Bảng kho quà: lọc, tìm không cần dấu, món còn ít lên trước. Dưới cùng: quà trúng nhiều nhất, tình trạng mã quà, mã vừa phát. Tự cập nhật mỗi 30 giây mà không xóa mã đang gõ. |
 | Đổi quà | Nhập mã khách đưa (chỉ cần 6 ký tự cuối, không phân biệt hoa thường) để biết món quà và mã còn dùng được không, giao quà rồi bấm *Xác nhận đã giao quà*. Mã đã đổi, hết hạn hoặc không có đều báo rõ lý do. Gõ hoặc quét tiếp thì mã mới thay mã cũ. Bên dưới là mọi mã đã phát, lọc *Tất cả / Chưa đổi / Đã đổi / Hết hạn* kèm số lượng. |
-| Quà & tỉ lệ | Một câu tóm tắt "cứ 1.000 lượt bốc thì khoảng … lượt trúng quà". Bảng quà với tỉ lệ trúng, số còn lại, số trúng hôm nay, công tắc bật/tắt. Bấm *Sửa* hoặc *Thêm món quà* để mở khung bên phải: tên, **tổng số giải**, **tối đa mỗi ngày**, **tỉ lệ trúng (%)** kèm quy đổi "khoảng 1 trong … lượt" và bảng xem trước các món còn lại tự đổi, mô tả, hình, độ hiếm, cộng thêm lượt, phát mã, quà dự phòng. *Bắt đầu đợt mới* đưa số đã trúng về 0. *Đặt lại cấu hình gốc* đưa danh sách quà về đúng `prizes` trong `public/config.json` (tên, hình, tỉ lệ, số giải, giới hạn, bật/tắt; món thêm sau bị xóa, món đã xóa trở lại), hoặc chỉ đưa tỉ lệ trúng về. Số đã trúng, lịch sử, mã quà và trang Cài đặt không đổi. |
+| Quà & tỉ lệ | Một câu tóm tắt "cứ 1.000 lượt bốc thì khoảng … lượt trúng quà". Bảng quà với tỉ lệ trúng, số còn lại, số trúng hôm nay, công tắc bật/tắt. Bấm *Sửa* hoặc *Thêm món quà* để mở khung bên phải: tên, **tổng số giải**, **tối đa mỗi ngày**, **tỉ lệ trúng (%)** kèm quy đổi "khoảng 1 trong … lượt" và bảng xem trước các món còn lại tự đổi, mô tả, hình, độ hiếm, cộng thêm lượt, phát mã, quà dự phòng. *Bắt đầu đợt mới* đưa số đã trúng về 0. *Đặt lại cấu hình gốc* đưa danh sách quà về đúng `prizes` trong `public/config.json` (tên, hình, tỉ lệ, số giải, giới hạn, bật/tắt; món thêm sau bị xóa, món đã xóa trở lại), hoặc chỉ đưa tỉ lệ trúng về. Số đã trúng, lịch sử, mã quà, quà sưu tầm và trang Cài đặt không đổi. Bên dưới là bảng **Quà sưu tầm**: phần thưởng mốc 7, 14 và 22 lá, sửa tên, số phần, mô tả, hình, độ hiếm, bật/tắt từng mốc. |
 | Cài đặt | Cửa hàng, lượt chơi, mã quà; đổi tài khoản và mật khẩu đăng nhập. |
 
 Rời trang hoặc đóng khung khi chưa lưu thì trang admin hỏi lại trước.
@@ -85,6 +85,17 @@ Theo bảng *Draft phân bổ quà tặng*, tính cho 2.000.000 lượt bốc. T
 - Bảo đảm quà Hiếm đã tắt (`pityEvery: 0`). Nếu bật, khách sẽ trúng quà Hiếm trở lên khoảng 1 trong 6 lượt, quà hết nhanh hơn nhiều so với kế hoạch.
 - Thẻ câu chúc là quà dự phòng nên không giới hạn số lượng. Số 1.957.150 trong bảng chỉ là phần còn lại của 2.000.000 lượt.
 
+### Quà sưu tầm: đủ 7, 14 và 22 lá
+
+Khách có đủ 7, 14 hoặc trọn bộ 22 lá khác nhau thì mở **Túi quà** và bấm *Nhận quà*. Mỗi khách nhận mỗi mốc một lần, mã đổi tại quầy như mã thường (trang *Đổi quà* ghi "Quà sưu tầm … lá").
+
+- **Phần thưởng hiện tại là tạm, chờ cửa hàng chốt:** 7 lá: Free Topping dưới 10k (1.000 phần); 14 lá: Giảm 20% tối đa 50.000đ (500 phần); 22 lá: Gấu bông 12 chòm sao/Túi Gấm (100 phần). Sửa ở trang *Quà & tỉ lệ*. `milestones` trong `public/config.json` chỉ được chép vào lần đầu, khi máy chủ chưa có mốc nào.
+- **Nằm ngoài kế hoạch 2.000.000 lượt:** có kho riêng, không làm đổi tỉ lệ trúng, không tính là lượt bốc trong thống kê. *Bắt đầu đợt mới* cũng đưa số phần đã phát về 0; khách đã nhận thì không nhận lại.
+- **Cần bao nhiêu lượt** (lá chưa có dễ ra gấp 2,5 lần; mô phỏng 396 khách, 17.942 lượt bằng chính mã máy chủ): 7 lá trung bình 7,5 lượt, 14 lá 17 lượt, 22 lá 45 lượt. Với 3 lượt mỗi ngày là khoảng 3, 6 và 16 ngày. Hầu như khách chơi đều nào cũng đạt mốc 7, nên hãy đặt số phần có giới hạn.
+- **Máy chủ chọn và ghi lá bài** (bảng `player_cards`), máy khách chỉ được báo trước lá kế tiếp để tải sẵn hình, nên khách không tự khai đủ lá được. Khách đã chơi từ trước được giữ bộ sưu tập cũ, tối đa bằng số lượt máy chủ đã ghi cho họ.
+- **Số lượt mỗi ngày vẫn do máy khách đếm** (xem *Còn lại*), nên người cố tình gian lận có thể đủ lá nhanh hơn. Giới hạn số phần là chốt chặn.
+- API: `POST /api/player {player, cards}` trả bộ sưu tập, lá kế tiếp, các mốc đã nhận; `POST /api/claim {player, milestone}` phát mã, gọi lại thì trả đúng mã cũ; `PUT /api/admin/milestones` để sửa.
+
 ### Các trường của `public/config.json`
 
 Các trường cài đặt giống tab *Cài đặt*. Mỗi món trong `prizes[]` có:
@@ -94,6 +105,7 @@ Các trường cài đặt giống tab *Cài đặt*. Mỗi món trong `prizes[]
 - `weight`: tỉ lệ tương đối, chỉ dùng khi chạy bản tĩnh không có máy chủ. Khi đó không có số giải.
 - `rarity`: `common` (Thường) · `rare` (Hiếm) · `epic` (Sử Thi) · `legendary` (Huyền Thoại). Độ hiếm quyết định màu phong ấn khi mở bài và độ hoành tráng của hiệu ứng.
 - `icon`: `star`, `hourglass`, `ticket`, `giftbox`, `tea`, `envelope`, `crown`, `cake`, `crystal`.
+- `milestones[]`: phần thưởng sưu tầm, gồm `cards` (7, 14, 22), `name`, `desc`, `icon`, `rarity`, `quantity`.
 - `voucher: true` sẽ sinh mã quà và lưu vào **Túi quà**. Đặt `extraTurns: 1` để món quà cộng thêm lượt bốc.
 
 ## Chặn bot, công cụ và AI
@@ -181,7 +193,7 @@ Máy chủ (`server/botguard.mjs`) và game (`src/core/guard.ts`) chặn bot, c�
   - Máy bật "giảm chuyển động": giao diện chỉ hiện và mờ dần, không gì bay, trượt hay lặp.
   - Chỉ đổi độ mờ và vị trí, vì các cách khác làm khựng: kéo một dải màu qua chữ mất 120 ms ở khung đầu tiên. Đo ngày 22/12/2026, chip giả lập chậm gấp 4 lần: 58–60 khung hình/giây, bằng bản trước; từ lúc chọn lá tới lúc thấy quà vẫn 8,7 giây. Nặng nhất vẫn là lần đầu mở bộ sưu tập nhiều lá: 43–54 hình/giây tùy lúc máy rảnh hay bận, ngang bản trước.
 - Bảng kết quả: độ hiếm và nhãn "Lá mới" cùng một hàng, tên lá bài (Việt/Anh), từ khóa, lời đọc của phù thủy (sáng dần theo giọng), rồi thẻ quà gồm món quà, mã voucher (chạm để sao chép, có dấu xác nhận) và hạn dùng.
-- Vòng lặp giữ chân người chơi: lượt theo ngày với đồng hồ đếm ngược, quà "+1 lượt", thanh *Năng lượng vũ trụ* (bảo đảm quà Hiếm), *Bộ sưu tập* 22 lá (ưu tiên ra lá chưa có), *Túi quà*.
+- Vòng lặp giữ chân người chơi: lượt theo ngày với đồng hồ đếm ngược, quà "+1 lượt", thanh *Năng lượng vũ trụ* (bảo đảm quà Hiếm), *Bộ sưu tập* 22 lá (ưu tiên ra lá chưa có), *Túi quà* với quà sưu tầm ở mốc 7, 14, 22 lá: vòng tròn quanh món quà đầy dần, ghi còn mấy lá và kho còn mấy phần. Lá bài vừa đủ mốc thì bảng kết quả báo ngay, nút Túi quà sáng viền vàng cho đến khi nhận.
 - Âm thanh tự tổng hợp bằng WebAudio: nhạc nền huyền bí (Rê thứ, harp/pad/celesta), tiếng vỡ phong ấn, nhịp tim, riser, lật bài, quà. Có nút tắt tiếng.
 - Bố cục dọc cho điện thoại và bố cục ngang cho máy tính. Trên điện thoại, lúc phá phong ấn camera tiến lại gần: gương mặt phù thủy ở nửa trên, lá bài ở nửa dưới, nên thấy được cô ấy phản ứng. Khi bảng kết quả trồi lên, lá bài (cùng món quà và vầng sáng) lướt lên góc trái, phù thủy ngồi bên phải đọc lời bài.
 - Tải theo thứ tự (`src/core/assets.ts`, `src/main.ts`): cánh cửa trước, rồi phòng và phù thủy. Bấm "Bước vào phòng" khi phòng chưa tải xong thì nút hiện phần trăm, và cửa chỉ mở khi phòng đã đủ hình. Ảnh mặt lá bài tải khi cần (đỡ khoảng 3 MB mỗi lần vào). Máy chủ nén JS, CSS và JSON. Đo ngày 21/12/2026 trên bản build: mỗi lần vào tải 2,4 MB (trước là 6,3 MB); phòng sẵn sàng sau 2,3 giây với 4G tốt (12 Mbps) và 7,8 giây với 4G yếu (2,5 Mbps).
@@ -203,7 +215,8 @@ Máy chủ (`server/botguard.mjs`) và game (`src/core/guard.ts`) chặn bot, c�
 - Phù thủy 3D thật: ảnh tham chiếu và prompt đã có, đang chờ mô hình GLB tạo trên web Tripo. Bản 2.5D hiện tại sẽ là phương án dự phòng.
 - Tích hợp với iPOS: `docs/api-ipos-can-cung-cap.html` (và `.pdf` để gửi) liệt kê 10 API phía iPOS cần chia sẻ hoặc làm thêm. Đây là bản đề xuất 0.2 ngày 21/12/2026, theo hướng game gọi sang iPOS và iPOS tạo mã voucher; phía game chưa lập trình phần gọi này, còn chờ iPOS trả lời và MKT chốt cách tính lượt. Bản 0.1 (`tai-lieu-api-tich-hop-ipos`, hai chiều, game tự tạo mã) là bản cũ, không gửi nữa.
 - Đếm lượt chơi trên máy chủ theo từng khách. Cần khách đăng nhập (số điện thoại Zalo) mới chống được việc xóa dữ liệu để có lượt mới.
-- Chờ MKT duyệt: thưởng khi đủ 7, 14, 22 lá, thưởng chuỗi ngày chơi, thêm quà nhỏ dễ trúng (hiện khoảng 98% lượt chỉ được thẻ câu chúc), màn thể lệ và danh sách quà. Có thể thêm chia sẻ lá bài lên mạng xã hội để nhận thêm lượt.
+- Chờ cửa hàng và MKT chốt món quà, số phần của ba mốc sưu tầm 7, 14, 22 lá (phần chạy đã xong, đang dùng quà tạm).
+- Chờ MKT duyệt: thưởng chuỗi ngày chơi, thêm quà nhỏ dễ trúng (hiện khoảng 98% lượt chỉ được thẻ câu chúc), màn thể lệ và danh sách quà. Có thể thêm chia sẻ lá bài lên mạng xã hội để nhận thêm lượt.
 - Chạy thử trên điện thoại thật (Android tầm thấp, iPhone) để xác nhận độ mượt và độ rung.
 - **Tạm hoãn, chờ lệnh (13/11/2026): sửa theo [chính sách kiểm duyệt Zalo Mini App](https://miniapp.zaloplatforms.com/documents/zalo-mini-app-censorship-policy/?lang=vi).** Zalo không cho mở web bên ngoài qua webview, nên game phải được đóng vào chính gói Mini App (giới hạn 10 MB mỗi gói, 3 MB mỗi file; bản build hiện tại khoảng 7 MB). Việc cần làm khi bắt đầu:
   - Sơ đồ swimlane (`.archify/workflow-tich-luot-choi-20261112-110518/`): ở Bước 1, chỉ xin số điện thoại khi khách bấm chơi hoặc xem lượt, không xin ngay lúc mở; khách từ chối vẫn xem được thể lệ và danh sách quà.

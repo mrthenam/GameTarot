@@ -1,6 +1,6 @@
 // Đổi quà: the gift counter, then every code with a status filter, paging and a confirm button per row.
 import { api, type CodeCounts as Counts, type Draw } from '../api';
-import { codeStatus, confirmDialog, esc, fmt, icon, pager, prizeIconUrl, skeleton, toast, when } from '../ui';
+import { codeStatus, confirmDialog, esc, fmt, giftIconUrl, icon, pager, skeleton, toast, when } from '../ui';
 import { redeemBox, STEPS } from '../redeem';
 import type { Ctx } from '../main';
 
@@ -27,7 +27,6 @@ export function renderCodes(view: HTMLElement, ctx: Ctx, params: URLSearchParams
     </section>
     </div>`;
   const $ = <T extends HTMLElement>(q: string) => view.querySelector<T>(q)!;
-  const iconOf = (id: string) => prizeIconUrl(ctx.state.prizes.find((p) => p.id === id)?.icon ?? 'giftbox');
 
   const drawFilters = () => {
     $('.chips').innerHTML = FILTERS.map(([k, label]) => `<button data-status="${k}" aria-pressed="${k === status}">${label}${counts ? ` <em>${fmt(counts[k])}</em>` : ''}</button>`).join('');
@@ -39,7 +38,7 @@ export function renderCodes(view: HTMLElement, ctx: Ctx, params: URLSearchParams
         <tbody>${rows.map((d) => {
           const st = codeStatus(d);
           return `<tr>
-            <td class="main"><span class="prize"><span class="thumb"><img src="${iconOf(d.prizeId)}" alt=""></span><b>${esc(d.prizeName)}</b></span></td>
+            <td class="main"><span class="prize"><span class="thumb"><img src="${giftIconUrl(ctx.state, d)}" alt=""></span><span><b>${esc(d.prizeName)}</b>${d.milestone ? `<small>Quà sưu tầm ${d.milestone} lá</small>` : ''}</span></span></td>
             <td data-label="Mã quà"><span class="mono">${esc(d.code)}</span></td>
             <td data-label="Khách trúng lúc" class="num">${when(d.at)}</td>
             <td data-label="Hạn dùng" class="num">${d.expires ? when(d.expires) : 'Không hết hạn'}</td>
@@ -80,7 +79,7 @@ export function renderCodes(view: HTMLElement, ctx: Ctx, params: URLSearchParams
     if (!code || !d) return;
     const ok = await confirmDialog({
       title: 'Đã giao quà cho khách?',
-      body: `<div class="prize"><span class="thumb"><img src="${iconOf(d.prizeId)}" alt=""></span><span><b>${esc(d.prizeName)}</b><span class="mono code">${esc(code)}</span></span></div>Sau khi xác nhận, mã này không dùng lại được.`,
+      body: `<div class="prize"><span class="thumb"><img src="${giftIconUrl(ctx.state, d)}" alt=""></span><span><b>${esc(d.prizeName)}</b><span class="mono code">${esc(code)}</span></span></div>Sau khi xác nhận, mã này không dùng lại được.`,
       ok: 'Đã giao quà',
     });
     if (!ok) return;

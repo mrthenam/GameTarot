@@ -1,7 +1,7 @@
 // Player progress: daily turns, pity meter, card collection and won gifts (localStorage).
 
 import { LUCKY_CARDS, TAROT, type TarotCard } from '../data/tarot';
-import { RARITY, toPrize, type GameConfig, type Prize } from './config';
+import { RARITY, toMilestones, toPrize, type GameConfig, type Milestone, type Prize } from './config';
 
 export interface WalletItem {
   code: string | null;
@@ -10,10 +10,16 @@ export interface WalletItem {
   desc: string;
   icon: string;
   rarity: Prize['rarity'];
-  cardId: number;
+  /** The card it came with; null for a gift for collecting cards. */
+  cardId: number | null;
+  /** 7, 14 or 22: the gift for having that many different cards. */
+  milestone?: number;
   at: number;
   expires: number | null;
 }
+
+/** Of a gift for collecting cards: in the bag, waiting to be taken, none left, or more cards to go. */
+export type Progress = 'got' | 'ready' | 'out' | 'far';
 
 interface SaveData {
   v: 1;
@@ -51,6 +57,8 @@ interface ServerDraw {
   at: number;
   pityTriggered: boolean;
   streak: number;
+  card?: number;
+  nextCard?: number;
 }
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -84,8 +92,19 @@ export class GameState {
    */
   nextCard: TarotCard;
 
+  /** The gifts for collecting cards, and the ones this player has taken already. */
+  milestones: Milestone[];
+  private claimed = new Set<number>();
+  /** The server has answered: what it says counts, not a code left on this phone. */
+  private told = false;
+  /** The first sync() is over, whether it worked or not. */
+  synced: Promise<unknown> = Promise.resolve();
+  /** Changes with every draw, so that an answer from before it is not taken for the latest. */
+  private dealt = 0;
+
   constructor(cfg: GameConfig) {
     this.cfg = cfg;
+    this.milestones = cfg.milestones;
     this.data = this.load();
     this.nextCard = this.chooseCard();
     // Test helpers, only in `npm run dev` (stripped from the production build).
@@ -95,6 +114,77 @@ export class GameState {
     }
     this.refreshDay();
     this.save();
+    this.synced = this.sync();
+  }
+
+  /** Ask the prize server for something. `wait`: give up after so many ms. */
+  private async post<T>(path: string, body: Record<string, unknown>, wait = 0): Promise<T> {
+    const stop = new AbortController();
+    const timer = wait ? window.setTimeout(() => stop.abort(), wait) : 0;
+    try {
+      const res = await fetch(`${import.meta.env.BASE_URL}api/${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ player: this.data.player, ...body }),
+        signal: stop.signal,
+      });
+      const data = await res.json().catch(() => ({}));
+      // the bot guard's pass ran out or was voided: the page goes back through its check
+      if (res.status === 403 && data.guard && !wait) location.reload();
+      if (!res.ok) throw new Error(typeof data.error === 'string' ? data.error : `Máy chủ lỗi ${res.status}`);
+      return data as T;
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Take over what the server knows: it deals the cards and counts them, because they earn gifts. Without
+   * an answer the game goes on with what this phone remembers. True when something was updated.
+   */
+  async sync(): Promise<boolean> {
+    if (!this.cfg.server) return false;
+    const at = this.dealt;
+    try {
+      const r = await this.post<{ cards: Record<string, number>; nextCard: number | null; claimed: number[]; milestones: unknown }>('player', { cards: this.data.collection }, 4000);
+      if (at !== this.dealt) return false; // a card was drawn meanwhile
+      this.data.collection = r.cards;
+      if (r.nextCard !== null) this.nextCard = TAROT[r.nextCard] ?? this.nextCard;
+      this.claimed = new Set(r.claimed);
+      this.told = true;
+      this.milestones = toMilestones(r.milestones);
+      this.save();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  progress(m: Milestone): Progress {
+    if ((!this.told || this.claimed.has(m.cards)) && this.data.wallet.some((w) => w.milestone === m.cards)) return 'got';
+    if (this.collectedCount >= m.cards && (m.left !== 0 || this.claimed.has(m.cards))) return 'ready';
+    return m.left === 0 ? 'out' : 'far';
+  }
+  get rewardReady() {
+    return this.milestones.some((m) => this.progress(m) === 'ready');
+  }
+
+  /** Take the gift for collecting `m.cards` cards. The server gives the same code again if asked twice. */
+  async claim(m: Milestone): Promise<WalletItem> {
+    const now = Date.now();
+    const { voucherDays } = this.cfg;
+    const r = this.cfg.server
+      ? await this.post<{ name: string; desc: string; code: string; expires: number | null; at: number }>('claim', { milestone: m.cards })
+      : { name: m.name, desc: m.desc, code: this.makeCode(), expires: voucherDays > 0 ? now + voucherDays * 86400000 : null, at: now };
+    const item: WalletItem = {
+      code: r.code, prizeId: `moc:${m.cards}`, name: r.name, desc: r.desc, icon: m.icon, rarity: m.rarity,
+      cardId: null, milestone: m.cards, at: r.at, expires: r.expires,
+    };
+    this.data.wallet.unshift(item);
+    if (m.left && !this.claimed.has(m.cards)) m.left -= 1;
+    this.claimed.add(m.cards);
+    this.save();
+    return item;
   }
 
   private fresh(): SaveData {
@@ -187,20 +277,15 @@ export class GameState {
     this.refreshDay();
     if (this.data.turns <= 0) return null;
     this.data.turns -= 1;
+    this.dealt++;
     if (!this.cfg.server) return this.drawLocal();
     this.save();
     let r: ServerDraw;
     try {
-      const res = await fetch(`${import.meta.env.BASE_URL}api/draw`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ player: this.data.player, force: import.meta.env.DEV ? this.forceRarity : undefined }),
+      r = await this.post<ServerDraw>('draw', {
+        card: this.nextCard.id,
+        ...(import.meta.env.DEV ? { force: this.forceRarity, forceCard: this.forceCard } : {}),
       });
-      const data = await res.json().catch(() => ({}));
-      // the bot guard's pass ran out or was voided: the page goes back through its check
-      if (res.status === 403 && data.guard) location.reload();
-      if (!res.ok) throw new Error(typeof data.error === 'string' ? data.error : `Máy chủ lỗi ${res.status}`);
-      r = data as ServerDraw;
     } catch (e) {
       this.data.turns += 1;
       this.save();
@@ -208,7 +293,7 @@ export class GameState {
     }
     const prize = this.cfg.prizes.find((p) => p.id === r.prize.id) ?? toPrize(r.prize, 0, 0);
     this.data.pity = r.streak;
-    return this.finish(prize, r.pityTriggered, r.code, r.expires, r.at);
+    return this.finish(prize, r.pityTriggered, r.code, r.expires, r.at, r);
   }
 
   /** No server: pick by weight on this device. */
@@ -231,14 +316,15 @@ export class GameState {
   }
 
   /** Card, collection, bonus turns and wallet: the same for both kinds of draw. */
-  private finish(prize: Prize, pityTriggered: boolean, code: string | null, expires: number | null, at: number): DrawResult {
+  private finish(prize: Prize, pityTriggered: boolean, code: string | null, expires: number | null, at: number, server?: ServerDraw): DrawResult {
     const tier = RARITY[prize.rarity].tier;
     const col = this.data.collection;
     const forced = import.meta.env.DEV && this.forceCard !== null ? TAROT[this.forceCard] : undefined;
-    const card = forced ?? (tier >= 2 ? this.chooseCard(4) : this.nextCard);
+    const card = TAROT[server?.card ?? -1] ?? forced ?? (tier >= 2 ? this.chooseCard(4) : this.nextCard);
     const newCard = !col[card.id];
     col[card.id] = (col[card.id] || 0) + 1;
 
+    this.dealt++;
     this.data.draws += 1;
     if (prize.extraTurns > 0) this.data.turns += prize.extraTurns;
 
@@ -254,7 +340,7 @@ export class GameState {
       expires,
     };
     if (prize.voucher) this.data.wallet.unshift(item);
-    this.nextCard = this.chooseCard();
+    this.nextCard = TAROT[server?.nextCard ?? -1] ?? this.chooseCard();
     this.save();
     return { card, prize, item, newCard, pityTriggered };
   }

@@ -5,7 +5,7 @@ import {
   KeyRound, Table2, ChartColumn, RefreshCw, Clock, CircleX, Inbox, Lock, ArrowUp, ArrowDown, UserRound,
   Menu, Search, Bell, ChevronDown, Users, TrendingUp, TrendingDown, CalendarDays, type IconNode,
 } from 'lucide';
-import type { Prize, Rarity } from './api';
+import type { AdminState, Prize, Rarity } from './api';
 
 const ICONS = {
   dashboard: LayoutDashboard, gift: Gift, ticketCheck: TicketCheck, settings: Settings, moon: Moon, sun: Sun,
@@ -45,6 +45,13 @@ export const PRIZE_ICONS: Record<string, string> = {
 export const RARITY: Record<Rarity, string> = { common: 'Thường', rare: 'Hiếm', epic: 'Sử Thi', legendary: 'Huyền Thoại' };
 export const rarityBadge = (r: Rarity) => `<span class="badge r-${r}">${RARITY[r]}</span>`;
 
+/** The picture of the gift a code is for: a prize, or a gift for collecting cards. */
+export const giftIconUrl = (s: AdminState, d: { prizeId: string; milestone: number }) =>
+  prizeIconUrl((d.milestone ? s.milestones.find((m) => m.cards === d.milestone) : s.prizes.find((p) => p.id === d.prizeId))?.icon ?? 'giftbox');
+export const iconPicker = (current: string) => `<div class="icon-pick">${Object.entries(PRIZE_ICONS).map(([k, label]) => `
+  <label title="${label}"><input type="radio" name="icon" value="${k}" ${k === current ? 'checked' : ''} aria-label="${label}"><span><img src="${prizeIconUrl(k)}" alt="" loading="lazy"></span></label>`).join('')}</div>`;
+export const rarityOptions = (current: Rarity) => (Object.keys(RARITY) as Rarity[]).map((k) => `<option value="${k}" ${k === current ? 'selected' : ''}>${RARITY[k]}</option>`).join('');
+
 export const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 export const fmt = (n: number, digits = 0) => n.toLocaleString('vi-VN', { maximumFractionDigits: digits });
 export const pct = (n: number, digits = 1) => `${fmt(n, digits)}%`;
@@ -73,7 +80,7 @@ export function codeStatus(d: { code: string | null; redeemedAt: number | null; 
 }
 
 /** What is left of a prize, with the cell that shows it. `alert`: being given out, and gone or nearly. */
-export function stockOf(p: Prize) {
+export function stockOf(p: Pick<Prize, 'quantity' | 'won' | 'dailyLimit' | 'wonToday' | 'active'>) {
   const left = p.quantity === null ? null : Math.max(0, p.quantity - p.won);
   const ratio = left === null ? 1 : p.quantity ? left / p.quantity : 0;
   const out = left === 0;

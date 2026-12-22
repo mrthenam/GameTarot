@@ -30,6 +30,17 @@ export interface Prize {
   extraTurns: number;
 }
 
+/** A gift for having `cards` different cards. */
+export interface Milestone {
+  cards: number;
+  name: string;
+  desc: string;
+  icon: IconName;
+  rarity: Rarity;
+  /** How many are left to give; null: no limit. */
+  left: number | null;
+}
+
 export interface GameConfig {
   gameTitle: string;
   subtitle: string;
@@ -40,6 +51,7 @@ export interface GameConfig {
   codePrefix: string;
   redeemNote: string;
   prizes: Prize[];
+  milestones: Milestone[];
   /** True when the prize server decides draws, stock and codes. */
   server: boolean;
 }
@@ -54,6 +66,7 @@ const DEFAULTS: GameConfig = {
   codePrefix: 'TAROT',
   redeemNote: 'Đưa mã này cho nhân viên khi thanh toán để nhận quà.',
   server: false,
+  milestones: [],
   prizes: [
     { id: 'wish', name: 'Lời chúc may mắn', desc: 'Vũ trụ gửi bạn một ngày tràn đầy năng lượng tích cực!', icon: 'star', rarity: 'common', weight: 40, voucher: false, extraTurns: 0 },
     { id: 'turn', name: 'Thêm 1 lượt bốc', desc: 'Định mệnh cho bạn thêm một cơ hội!', icon: 'hourglass', rarity: 'common', weight: 20, voucher: false, extraTurns: 1 },
@@ -82,6 +95,16 @@ export function toPrize(p: Record<string, unknown>, i = 0, weight = num(p.weight
     voucher: p.voucher !== false,
     extraTurns: Math.floor(num(p.extraTurns, 0)),
   };
+}
+
+/** The gifts for collecting cards, from the server or config.json (`quantity`). */
+export function toMilestones(list: unknown): Milestone[] {
+  if (!Array.isArray(list)) return [];
+  return (list as Record<string, unknown>[]).filter((m) => num(m.cards, 0) >= 1).map((m) => {
+    const { name, desc, icon, rarity } = toPrize(m);
+    const left = m.left ?? m.quantity;
+    return { cards: Math.floor(num(m.cards, 1)), name, desc, icon, rarity, left: typeof left === 'number' ? left : null };
+  }).sort((a, b) => a.cards - b.cards);
 }
 
 async function getJson(url: string): Promise<Record<string, unknown> | null> {
@@ -120,6 +143,7 @@ export async function loadConfig(): Promise<GameConfig> {
     server = true;
     raw = api.settings as Record<string, unknown>;
     prizes = (api.prizes as Record<string, unknown>[]).map((p, i) => toPrize(p, i, 1));
+    raw.milestones = api.milestones;
   } else {
     raw = file!;
     if (Array.isArray(raw.prizes)) {
@@ -136,6 +160,7 @@ export async function loadConfig(): Promise<GameConfig> {
     codePrefix: str(raw.codePrefix, DEFAULTS.codePrefix),
     redeemNote: str(raw.redeemNote, DEFAULTS.redeemNote),
     prizes: prizes.length ? prizes : DEFAULTS.prizes,
+    milestones: toMilestones(raw.milestones),
     server,
   };
 }

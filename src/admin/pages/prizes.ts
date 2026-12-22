@@ -1,6 +1,7 @@
 // Quà & tỉ lệ: the odds in one sentence, the table of prizes with on/off switches, and the edit drawer.
 import { api, type AdminState, type Prize, type Rarity } from '../api';
-import { confirmDialog, esc, fmt, icon, openDrawer, PRIZE_ICONS, prizeIconUrl, RARITY, rarityBadge, stockOf, toast } from '../ui';
+import { confirmDialog, esc, fmt, icon, iconPicker, openDrawer, prizeIconUrl, rarityBadge, rarityOptions, stockOf, toast } from '../ui';
+import { bindMilestones, milestoneCard } from './milestones';
 import { activeSum, balance, sameRates, toPlan, without } from '../rates';
 import type { Ctx } from '../main';
 
@@ -76,7 +77,7 @@ export function renderPrizes(view: HTMLElement, ctx: Ctx, params: URLSearchParam
           <tbody>${prizes.map(row).join('')}</tbody>
         </table></div>
         <div class="card-foot"><span>Món hết giải, đủ số trong ngày hoặc tạm ngừng sẽ nhường phần của mình cho quà dự phòng.</span><span>Tổng tỉ lệ đang phát <b class="num">${fmt(activeSum(prizes), 4)}%</b></span></div>
-      </section></div>`;
+      </section>${milestoneCard(ctx.state)}</div>`;
   };
 
   /** Save the whole list; on success the page re-renders from the server's answer. */
@@ -98,9 +99,6 @@ export function renderPrizes(view: HTMLElement, ctx: Ctx, params: URLSearchParam
       return { moved, all: moved ? balance(all, next.id, plan()) : all };
     };
     const readRate = (v: unknown) => Math.round((Number(v) || 0) * 10000) / 10000;
-    const icons = Object.entries(PRIZE_ICONS).map(([k, label]) => `
-      <label title="${label}"><input type="radio" name="icon" value="${k}" ${k === p.icon ? 'checked' : ''} aria-label="${label}"><span><img src="${prizeIconUrl(k)}" alt="" loading="lazy"></span></label>`).join('');
-    const rarities = (Object.keys(RARITY) as Rarity[]).map((k) => `<option value="${k}" ${k === p.rarity ? 'selected' : ''}>${RARITY[k]}</option>`).join('');
     let changed = false;
     const d = openDrawer(index === null ? 'Thêm món quà' : 'Sửa món quà', `
       <form id="prize-form" class="form-grid" novalidate>
@@ -119,8 +117,8 @@ export function renderPrizes(view: HTMLElement, ctx: Ctx, params: URLSearchParam
         <h3 class="section-title span-2">Cách hiển thị</h3>
         <div class="field span-2"><label for="f-desc">Mô tả cho khách</label>
           <textarea class="textarea" id="f-desc" name="desc" placeholder="Hiện trên thẻ quà khi khách trúng">${esc(p.desc)}</textarea></div>
-        <div class="field span-2"><span class="label">Hình món quà</span><div class="icon-pick">${icons}</div></div>
-        <div class="field"><label for="f-rarity">Độ hiếm</label><select class="select" id="f-rarity" name="rarity">${rarities}</select>
+        <div class="field span-2"><span class="label">Hình món quà</span>${iconPicker(p.icon)}</div>
+        <div class="field"><label for="f-rarity">Độ hiếm</label><select class="select" id="f-rarity" name="rarity">${rarityOptions(p.rarity)}</select>
           <span class="hint">Đổi màu phong ấn và hiệu ứng mở bài.</span></div>
         <div class="field"><label for="f-extra">Cộng thêm lượt bốc</label>
           <input class="input num" id="f-extra" name="extraTurns" type="number" inputmode="numeric" min="0" max="5" step="1" value="${p.extraTurns}"></div>
@@ -241,7 +239,7 @@ export function renderPrizes(view: HTMLElement, ctx: Ctx, params: URLSearchParam
       body: `${onlyRates ? '<p>Tỉ lệ trúng của mọi món trở về như ban đầu.</p>' : !askWhich ? `<p>${all}</p>` : `<div class="choices">
           <label><input type="radio" name="scope" value="all" checked><span><b>Toàn bộ danh sách quà</b><span class="hint">${all}</span></span></label>
           <label><input type="radio" name="scope" value="rates"><span><b>Chỉ tỉ lệ trúng</b><span class="hint">${odd}</span></span></label></div>`}
-        <p class="hint">Số đã trúng, lịch sử bốc, mã quà đã phát và trang Cài đặt không đổi.</p>`,
+        <p class="hint">Số đã trúng, lịch sử bốc, mã quà đã phát, Quà sưu tầm và trang Cài đặt không đổi.</p>`,
       ok: 'Đặt lại', danger: true,
     });
     document.querySelector('.modal .choices')?.addEventListener('change', (e) => {
@@ -291,6 +289,8 @@ export function renderPrizes(view: HTMLElement, ctx: Ctx, params: URLSearchParam
     }
   });
 
+  bindMilestones(view, ctx, draw);
+
   draw();
   const wanted = ctx.state.prizes.findIndex((p) => p.id === params.get('sua'));
   if (wanted >= 0) {
@@ -302,7 +302,7 @@ export function renderPrizes(view: HTMLElement, ctx: Ctx, params: URLSearchParam
     resetWon: async () => {
       const ok = await confirmDialog({
         title: 'Bắt đầu đợt khuyến mại mới?',
-        body: 'Số giải đã trúng của mọi món về 0, nên kho quà đầy lại như ban đầu. Lịch sử bốc và mã quà đã phát vẫn giữ nguyên.',
+        body: 'Số giải đã trúng của mọi món và số quà sưu tầm đã phát về 0, nên kho quà đầy lại như ban đầu. Lịch sử bốc và mã quà đã phát vẫn giữ nguyên.',
         ok: 'Bắt đầu đợt mới', danger: true,
       });
       if (!ok) return;

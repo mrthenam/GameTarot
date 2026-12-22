@@ -452,6 +452,7 @@ export class Game {
 
   /** Have the next card's face drawn and on the graphics card before it is picked. */
   async readyNextCard() {
+    await this.state.synced;
     this.stage.warmTexture(await frontTexture(this.state.nextCard.id));
   }
 

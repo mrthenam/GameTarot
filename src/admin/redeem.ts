@@ -1,6 +1,6 @@
 // The gift counter: type the customer's code, see the gift, confirm it was handed over.
 import { api, type Draw } from './api';
-import { codeStatus, esc, icon, prizeIconUrl, when } from './ui';
+import { codeStatus, esc, giftIconUrl, icon, when } from './ui';
 import type { Ctx } from './main';
 
 export const STEPS = `<ol class="steps">
@@ -31,7 +31,7 @@ export function redeemBox(host: HTMLElement, ctx: Ctx, opts: { initial?: string;
     out.innerHTML = `<div class="ticket ${kind}"><div class="ticket-head">${icon(kind === 'no' ? 'fail' : 'ok', 19)}<span>${title}</span></div>${body}</div>`;
   };
   const giftOf = (d: Draw) => `<div class="prize">
-    <span class="thumb"><img src="${prizeIconUrl(ctx.state.prizes.find((p) => p.id === d.prizeId)?.icon ?? 'giftbox')}" alt=""></span>
+    <span class="thumb"><img src="${giftIconUrl(ctx.state, d)}" alt=""></span>
     <span><b>${esc(d.prizeName)}</b><span class="mono code">${esc(d.code)}</span></span></div>`;
   const facts = (d: Draw) => `<dl><dt>Khách trúng lúc</dt><dd class="num">${when(d.at, true)}</dd>
     <dt>Hạn dùng</dt><dd class="num">${d.expires ? when(d.expires, true) : 'Không hết hạn'}</dd></dl>`;

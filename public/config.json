@@ -9,6 +9,11 @@
   "redeemNote": "Đưa mã này cho nhân viên khi thanh toán để nhận quà.",
   "prizePlan": "phan-bo-qua-2m-v2",
   "brandPlan": "tarot-anh-trang-v1",
+  "milestones": [
+    { "cards": 7,  "name": "Free Topping dưới 10k",         "desc": "Miễn phí 1 phần topping dưới 10.000đ.",   "icon": "topping",  "rarity": "rare", "quantity": 1000 },
+    { "cards": 14, "name": "Giảm 20% tối đa 50.000đ",       "desc": "Giảm 20% hóa đơn, tối đa 50.000đ.",       "icon": "discount", "rarity": "epic", "quantity": 500 },
+    { "cards": 22, "name": "Gấu bông 12 chòm sao/Túi Gấm",  "desc": "Gấu bông theo 12 chòm sao hoặc túi gấm. Nhận tại quầy.", "icon": "teddy", "rarity": "legendary", "quantity": 100 }
+  ],
   "prizes": [
     { "id": "binh-nuoc",    "name": "Bình Nước Gấu Trượt Tuyết",        "desc": "Bình nước hình gấu trượt tuyết. Nhận tại quầy.",           "icon": "bottle",    "rarity": "legendary", "quantity": 100,   "rate": 0.005,   "weight": 100,     "voucher": true },
     { "id": "tui-nhua-dan", "name": "Túi nhựa đan nhiều màu",           "desc": "Túi nhựa đan nhiều màu. Nhận tại quầy.",                   "icon": "woven-bag",  "rarity": "legendary", "quantity": 500,   "rate": 0.025,   "weight": 500,     "voucher": true },

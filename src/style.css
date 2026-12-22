@@ -60,6 +60,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
   background: #e2477f; color: white; font-size: 11px; font-weight: 700; line-height: 16px; text-align: center;
 }
 .icon-btn b:empty { display: none; }
+/* a gift for collecting cards waits in the bag */
+.icon-btn.reward { border-color: var(--gold); box-shadow: 0 0 18px rgba(232, 196, 111, .55); }
+.icon-btn.reward::after { content: ''; position: absolute; inset: -5px; border-radius: 50%; border: 1.5px solid var(--gold); opacity: .5; animation: halo 2.2s var(--out) infinite; pointer-events: none; }
+@keyframes halo { from { opacity: .8; transform: scale(.86); } to { opacity: 0; transform: scale(1.28); } }
 .icon-btn b.always { background: rgba(232,196,111,.95); color: #2a1404; right: -10px; }
 
 /* ---------- intro ---------- */
@@ -216,6 +220,15 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .v-code.copied .ic-copy { opacity: 0; transform: scale(.7); }
 .v-code.copied .ic-ok { opacity: 1; stroke-dashoffset: 0; }
 .v-meta { font-size: 12px; color: var(--ink-dim); line-height: 1.45; text-align: center; }
+/* this card completed 7, 14 or 22: the gift for it waits in the bag */
+.r-goal {
+  position: relative; overflow: hidden; display: flex; align-items: center; gap: 12px; width: 100%; margin-top: 10px; padding: 8px 14px 8px 10px; text-align: left;
+  border-radius: 14px; border: 1px solid var(--gold); background: rgba(232, 196, 111, .12); font-size: 13.5px; line-height: 1.4;
+}
+.r-goal:hover { background: rgba(232, 196, 111, .2); }
+.r-goal img { width: 40px; height: 40px; flex: none; object-fit: contain; }
+.r-goal b { display: block; color: #ffe7a8; }
+.r-actions .reward { border-color: var(--gold); color: #ffe7a8; box-shadow: 0 0 18px rgba(232, 196, 111, .45); }
 .r-actions {
   display: flex; gap: 10px; margin: 14px -22px -18px; padding: 12px 22px 16px;
   position: sticky; bottom: -18px; background: linear-gradient(180deg, rgba(14,8,26,0), rgba(14,8,26,.97) 32%);
@@ -235,10 +248,44 @@ button { font: inherit; color: inherit; cursor: pointer; }
 /* a card shown large in the collection's sheet, which keeps its size */
 .page.large { display: flex; flex-direction: column; }
 .page.large .detail { margin: auto 0; }
-.sheet h2 { font-family: var(--serif); font-size: 32px; margin: 0 40px 4px 0; color: var(--gold); }
+.sheet h2 { font-family: var(--serif); font-size: clamp(26px, 8vw, 32px); margin: 0 40px 4px 0; color: var(--gold); }
 .sheet .sub { color: var(--ink-dim); margin: 0 0 16px; font-size: 14px; }
 .sheet .close { position: absolute; z-index: 3; top: 14px; right: 14px; background: #221238; }
+.sheet h3 { font-family: var(--serif); font-size: 23px; line-height: 1.2; margin: 0 0 4px; color: var(--ink); }
 .empty { color: var(--ink-dim); text-align: center; padding: 30px 0; }
+/* gifts for collecting 7, 14 and 22 cards: a ring around each picture fills like the moon */
+@property --p { syntax: '<number>'; inherits: true; initial-value: 0; }
+.quest { margin: 10px 0 26px; }
+.quest .sub { margin-bottom: 12px; }
+.quest .sub b { color: var(--ink); }
+.q-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.q-head span { color: var(--ink-dim); font-size: 14px; white-space: nowrap; }
+.q-head span b { font-family: var(--serif); font-variant-numeric: lining-nums; font-size: 26px; line-height: 1; color: var(--gold); }
+.quest ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.quest li {
+  position: relative; overflow: hidden; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 16px 12px 14px; text-align: center;
+  border-radius: 14px; border: 1px solid color-mix(in srgb, var(--tier) 30%, transparent); background: rgba(255,255,255,.03);
+}
+.q-ring {
+  position: relative; display: grid; place-items: center; flex: none; width: 76px; height: 76px; border-radius: 50%;
+  background: conic-gradient(var(--tier) calc(var(--p) * 1turn), rgba(255,255,255,.13) 0);
+}
+.q-ring::before { content: ''; position: absolute; inset: 3px; border-radius: 50%; background: #1e1133; }
+.q-ring img { position: relative; width: 66%; height: 66%; object-fit: contain; }
+.q-ring svg { position: absolute; right: -2px; bottom: -2px; width: 24px; height: 24px; padding: 4px; border-radius: 50%; background: #7fffd1; fill: none; stroke: #0f2a22; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.q-main { flex: 1; min-width: 0; }
+.q-main > * { display: block; }
+.q-main b { font-weight: 700; line-height: 1.35; text-wrap: balance; }
+.q-cap { font-size: 13px; font-weight: 600; color: var(--tier); }
+.q-note { font-size: 13px; color: var(--ink-dim); margin-top: 2px; }
+.q-note span { white-space: nowrap; }
+.quest .btn { padding: 11px 18px; min-height: 44px; }
+.quest .btn:disabled { opacity: .7; cursor: progress; }
+.quest .ready { border-color: var(--gold); background: rgba(232, 196, 111, .1); box-shadow: inset 0 0 24px rgba(232, 196, 111, .12); }
+.quest .ready .q-ring { box-shadow: 0 0 20px color-mix(in srgb, var(--tier) 55%, transparent); }
+.quest .got .q-note { color: #7fffd1; }
+.quest .out { opacity: .55; }
+.quest .out img { filter: grayscale(1); }
 .wallet { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
 .wallet li { position: relative; overflow: hidden; display: flex; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--tier) 45%, transparent); background: rgba(255,255,255,.03); }
 .wallet li.expired { opacity: .45; }
@@ -310,6 +357,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
 @media (max-width: 600px) {
   .wallet li { display: grid; grid-template-columns: 54px minmax(0, 1fr); gap: 10px 12px; }
   .w-code { grid-column: 1 / -1; min-height: 44px; font-size: 16px; }
+  .quest ol { grid-template-columns: minmax(0, 1fr); }
+  .quest li { display: grid; grid-template-columns: 60px minmax(0, 1fr); gap: 10px 14px; padding: 10px 12px; text-align: left; }
+  .q-ring { width: 60px; height: 60px; }
+  .q-main b { font-size: 15px; }
+  .quest .btn { grid-column: 1 / -1; }
 }
 
 /* ---------- the player's device asks for less motion ---------- */

@@ -47,6 +47,7 @@ async function boot() {
   const voice = new Voice(audio, capture);
   const deck = new Deck(stage, audio);
   const ui = new UI(document.getElementById('ui')!, cfg, state, audio);
+  void state.synced.then(() => ui.refreshCounters());
   const game = new Game(stage, deck, ui, audio, voice, state, cfg);
   let stopped = false;
   if (guarded) {
