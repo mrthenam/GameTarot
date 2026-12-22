@@ -3,6 +3,7 @@
 import '@fontsource/be-vietnam-pro/400.css';
 import '@fontsource/be-vietnam-pro/500.css';
 import '@fontsource/be-vietnam-pro/600.css';
+import '@fontsource/cormorant-garamond/600.css';
 import './admin.css';
 import { api, auth, type AdminState } from './api';
 import { confirmDialog, dayLabel, esc, icon, prizeIconUrl, stockOf, toast, type IconName } from './ui';
@@ -87,7 +88,7 @@ function showLogin(notice = '') {
 auth.onLost((msg) => showLogin(msg));
 
 // ---------------------------------------------------------------- shell
-const brand = `<div class="brand"><img src="${prizeIconUrl('crystal')}" alt=""><div style="min-width:0"><b data-fill="title"></b><small data-fill="shop"></small></div></div>`;
+const brand = `<div class="brand"><img src="${prizeIconUrl('crystal')}" alt=""><div><b data-fill="title"></b><small data-fill="shop"></small></div></div>`;
 const links = (size: number) => NAV.map((r) => `<a href="${ROUTES[r].hash}" data-route="${r}">${icon(ROUTES[r].icon, size)}<span>${ROUTES[r].title}</span>${r === 'prizes' ? '<span class="count" data-low hidden></span>' : ''}</a>`).join('');
 
 function renderShell() {
@@ -125,7 +126,7 @@ function fillShell() {
 }
 
 const failed = (view: HTMLElement, e: unknown) => {
-  view.innerHTML = `<div class="card"><div class="empty">${icon('warn', 28)}<b>Chưa tải được số liệu</b><span>${esc((e as Error).message)}</span><button class="btn" style="margin-top:10px">Tải lại</button></div></div>`;
+  view.innerHTML = `<div class="well empty">${icon('warn', 28)}<b>Chưa tải được số liệu</b><span>${esc((e as Error).message)}</span><button class="btn">Tải lại</button></div>`;
   view.querySelector('button')!.addEventListener('click', () => void renderRoute());
 };
 
@@ -160,7 +161,7 @@ async function renderRoute() {
     const now = new Date();
     const date = dayLabel(`${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`, true);
     sub.textContent = date;
-    actions.innerHTML = `<button class="btn sm" data-act="refresh" aria-label="Làm mới số liệu">${icon('refresh', 16)}<span>Làm mới</span></button>`;
+    actions.innerHTML = `<button class="btn" data-act="refresh" aria-label="Làm mới số liệu">${icon('refresh', 16)}<span>Làm mới</span></button>`;
     const page = renderOverview(view, ctx);
     cleanup = page.stop;
     const load = async () => {

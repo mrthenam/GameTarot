@@ -14,7 +14,7 @@ export function redeemBox(host: HTMLElement, ctx: Ctx, opts: { initial?: string;
   host.innerHTML = `
     <form class="redeem" novalidate>
       <div class="field"><label for="rd-code">Mã trên điện thoại của khách</label>
-        <div class="redeem-row"><input class="input mono" id="rd-code" name="code" placeholder="${esc(prefix)}-7KQ2XM" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="search" maxlength="24" aria-describedby="rd-hint">
+        <div class="redeem-row"><input class="input" id="rd-code" name="code" placeholder="${esc(prefix)}-7KQ2XM" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="search" maxlength="24" aria-describedby="rd-hint">
           <button class="btn primary" type="submit">Kiểm tra</button></div></div>
       <p class="hint" id="rd-hint">Chỉ cần nhập 6 ký tự cuối.</p>
     </form>
@@ -27,7 +27,7 @@ export function redeemBox(host: HTMLElement, ctx: Ctx, opts: { initial?: string;
   };
   const giftOf = (d: Draw) => `<div class="prize">
     <span class="thumb"><img src="${prizeIconUrl(ctx.state.prizes.find((p) => p.id === d.prizeId)?.icon ?? 'giftbox')}" alt=""></span>
-    <span><b>${esc(d.prizeName)}</b><small class="mono">${esc(d.code)}</small></span></div>`;
+    <span><b>${esc(d.prizeName)}</b><span class="mono code">${esc(d.code)}</span></span></div>`;
   const facts = (d: Draw) => `<dl><dt>Khách trúng lúc</dt><dd class="num">${when(d.at, true)}</dd>
     <dt>Hạn dùng</dt><dd class="num">${d.expires ? when(d.expires, true) : 'Không hết hạn'}</dd></dl>`;
 

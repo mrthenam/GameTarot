@@ -16,21 +16,21 @@ export function renderCodes(view: HTMLElement, ctx: Ctx, params: URLSearchParams
   let counts: Counts | null = null;
 
   view.innerHTML = `
-    <section class="card">
-      <div class="card-body counter">
-        <div id="counter"></div>
-        <ol class="steps">
-          <li><span>Khách mở <b>Túi quà</b> trong game và đưa mã cho bạn xem.</span></li>
-          <li><span>Nhập mã rồi bấm <b>Kiểm tra</b> để biết món quà và mã còn dùng được không.</span></li>
-          <li><span>Giao quà cho khách, rồi bấm <b>Xác nhận đã giao quà</b>.</span></li>
-        </ol>
-      </div>
+    <div class="page">
+    <section class="velvet counter">
+      <div id="counter"></div>
+      <ol class="steps">
+        <li><span>Khách mở <b>Túi quà</b> trong game và đưa mã cho bạn xem.</span></li>
+        <li><span>Nhập mã rồi bấm <b>Kiểm tra</b> để biết món quà và mã còn dùng được không.</span></li>
+        <li><span>Giao quà cho khách, rồi bấm <b>Xác nhận đã giao quà</b>.</span></li>
+      </ol>
     </section>
-    <section class="card" style="margin-top:20px">
-      <div class="card-head"><h2>Tất cả mã quà</h2><div class="seg" role="group" aria-label="Lọc theo trạng thái"></div></div>
-      <div class="card-body flush" id="codes" aria-live="polite">${skeleton(6, 48)}</div>
-      <div class="card-foot" id="codes-foot" hidden></div>
-    </section>`;
+    <section class="block">
+      <div class="block-head"><h2>Tất cả mã quà</h2><div class="seg" role="group" aria-label="Lọc theo trạng thái"></div></div>
+      <div id="codes" aria-live="polite">${skeleton(6, 48)}</div>
+      <div class="block-foot" id="codes-foot" hidden></div>
+    </section>
+    </div>`;
   const $ = <T extends HTMLElement>(q: string) => view.querySelector<T>(q)!;
   const iconOf = (id: string) => prizeIconUrl(ctx.state.prizes.find((p) => p.id === id)?.icon ?? 'giftbox');
 
@@ -62,12 +62,12 @@ export function renderCodes(view: HTMLElement, ctx: Ctx, params: URLSearchParams
             <td data-label="Khách trúng lúc" class="num">${when(d.at)}</td>
             <td data-label="Hạn dùng" class="num">${d.expires ? when(d.expires) : 'Không hết hạn'}</td>
             <td data-label="Trạng thái"><span>${st.html}${d.redeemedAt ? `<div class="hint num">${when(d.redeemedAt)}</div>` : ''}</span></td>
-            <td class="right acts">${st.key === 'active' ? `<button class="btn sm" data-redeem="${esc(d.code)}" aria-label="Giao quà cho mã ${esc(d.code)}">Giao quà</button>` : ''}</td></tr>`;
+            <td class="right acts">${st.key === 'active' ? `<button class="btn" data-redeem="${esc(d.code)}" aria-label="Giao quà cho mã ${esc(d.code)}">Giao quà</button>` : ''}</td></tr>`;
         }).join('')}</tbody></table></div>`
       : `<div class="empty">${icon('inbox', 28)}<b>${status === 'all' ? 'Chưa phát mã nào' : 'Không có mã nào ở mục này'}</b><span>${status === 'all' ? 'Mã hiện ở đây khi khách trúng món quà có mã.' : 'Chọn “Tất cả” để xem các mã khác.'}</span></div>`;
     const foot = $('#codes-foot');
     foot.hidden = total === 0;
-    foot.innerHTML = `<span>Đang xem <span class="num">${fmt(page * PAGE + 1)}–${fmt(Math.min(total, (page + 1) * PAGE))}</span> trong ${fmt(total)} mã</span>${pager()}`;
+    foot.innerHTML = `<span>Đang xem <span class="num">${fmt(page * PAGE + 1)}</span> đến <span class="num">${fmt(Math.min(total, (page + 1) * PAGE))}</span> trong ${fmt(total)} mã</span>${pager()}`;
   };
   const load = async () => {
     try {
@@ -98,7 +98,7 @@ export function renderCodes(view: HTMLElement, ctx: Ctx, params: URLSearchParams
     if (!code || !d) return;
     const ok = await confirmDialog({
       title: 'Đã giao quà cho khách?',
-      body: `<div class="prize"><span class="thumb"><img src="${iconOf(d.prizeId)}" alt=""></span><span><b>${esc(d.prizeName)}</b><small class="mono">${esc(code)}</small></span></div>Sau khi xác nhận, mã này không dùng lại được.`,
+      body: `<div class="prize"><span class="thumb"><img src="${iconOf(d.prizeId)}" alt=""></span><span><b>${esc(d.prizeName)}</b><span class="mono code">${esc(code)}</span></span></div>Sau khi xác nhận, mã này không dùng lại được.`,
       ok: 'Đã giao quà',
     });
     if (!ok) return;

@@ -33,36 +33,40 @@ export function renderOverview(view: HTMLElement, ctx: Ctx): Page {
   let drawn = '';
 
   view.innerHTML = `
-    <div id="ov-alerts"></div>
+    <div class="page">
+    <div id="ov-alerts" hidden></div>
     <div class="overview">
-      <div class="stack">
-        <section class="card o-today">
-          <div class="card-head"><h2>Hôm nay</h2></div>
-          <div class="card-body"><dl class="today" id="ov-today">${skeleton(1, 74)}</dl></div>
-          <div class="card-head" style="border-top:1px solid var(--border)">
+      <div class="o-main">
+        <section class="block o-today">
+          <div class="block-head"><h2>Hôm nay</h2></div>
+          <dl class="today" id="ov-today">${skeleton(1, 74)}</dl>
+        </section>
+        <section class="block o-chart">
+          <div class="block-head">
             <h2>Lượt bốc theo ngày</h2>
-            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+            <div class="tools">
               <div class="seg" role="group" aria-label="Khoảng thời gian">${RANGES.map((n) => `<button data-days="${n}" aria-pressed="${n === days}">${n} ngày</button>`).join('')}</div>
-              <button class="btn sm" data-table aria-pressed="false"></button>
+              <button class="btn" data-table aria-pressed="false"></button>
             </div>
           </div>
-          <div class="card-body"><div id="ov-chart">${skeleton(1, 250)}</div><div id="ov-table" class="chart-table" hidden></div></div>
+          <div id="ov-chart">${skeleton(1, 250)}</div><div id="ov-table" class="chart-table" hidden></div>
         </section>
       </div>
-      <div class="stack">
-        <section class="card o-redeem">
-          <div class="card-head"><h2>Đổi quà cho khách</h2></div>
-          <div class="card-body" id="ov-redeem"></div>
+      <div class="o-side">
+        <section class="velvet o-redeem">
+          <h2>Đổi quà cho khách</h2>
+          <div id="ov-redeem"></div>
         </section>
-        <section class="card o-recent">
-          <div class="card-head"><h2>Mã quà vừa phát</h2><a href="#/ma-qua">Xem tất cả</a></div>
-          <div id="ov-recent" style="padding-top:6px">${skeleton(4, 44)}</div>
+        <section class="block o-recent">
+          <div class="block-head"><h2>Mã quà vừa phát</h2><a href="#/ma-qua">Xem tất cả</a></div>
+          <div id="ov-recent">${skeleton(4, 44)}</div>
         </section>
       </div>
-      <section class="card o-stock">
-        <div class="card-head"><div><h2>Kho quà</h2><p>Món còn ít xếp trước</p></div><a class="btn sm" href="#/qua">Quản lý quà</a></div>
-        <div class="card-body flush" id="ov-stock">${skeleton(5, 44)}</div>
+      <section class="block o-stock">
+        <div class="block-head"><div><h2>Kho quà</h2><p>Món còn ít xếp trước</p></div><a class="btn" href="#/qua">Quản lý quà</a></div>
+        <div id="ov-stock">${skeleton(5, 44)}</div>
       </section>
+    </div>
     </div>`;
   const $ = <T extends HTMLElement>(q: string) => view.querySelector<T>(q)!;
   redeemBox($('#ov-redeem'), ctx, { onDone: () => void page.refresh() });
@@ -70,8 +74,9 @@ export function renderOverview(view: HTMLElement, ctx: Ctx): Page {
   const drawAlerts = () => {
     const list = ctx.state.prizes.map((p) => ({ p, s: stockOf(p) })).filter(({ s }) => s.alert)
       .sort((a, b) => Number(b.s.out) - Number(a.s.out) || a.s.ratio - b.s.ratio);
+    $('#ov-alerts').hidden = !list.length;
     $('#ov-alerts').innerHTML = !list.length ? '' : `
-      <section class="card alerts">
+      <section class="alerts">
         <h2>${icon('warn', 18)}Cần chú ý</h2>
         <ul>${list.slice(0, 4).map(({ p, s }) => `<li>
           <span><b>${esc(p.name)}</b> ${s.out ? `đã hết quà (${fmt(p.quantity ?? 0)} giải).` : `sắp hết, còn ${fmt(s.left ?? 0)} trong ${fmt(p.quantity ?? 0)} giải.`}</span>
@@ -111,17 +116,17 @@ export function renderOverview(view: HTMLElement, ctx: Ctx): Page {
     $('#ov-stock').innerHTML = `<div class="table-wrap"><table class="table stack-sm">
       <thead><tr><th>Món quà</th><th class="right">Khách trúng ${days} ngày</th><th>Còn lại</th></tr></thead>
       <tbody>${(allStock ? rows : rows.slice(0, SHORT)).map(({ p, s }) => `<tr class="${p.active ? '' : 'off'}">
-        <td class="main"><span class="prize"><span class="thumb"><img src="${prizeIconUrl(p.icon)}" alt=""></span><span><b>${esc(p.name)}</b><small>${RARITY[p.rarity]}${p.active ? '' : ' · đang tạm ngừng'}</small></span></span></td>
+        <td class="main"><span class="prize"><span class="thumb"><img src="${prizeIconUrl(p.icon)}" alt=""></span><span><b>${esc(p.name)}</b><small>${RARITY[p.rarity]}${p.active ? '' : ', đang tạm ngừng'}</small></span></span></td>
         <td class="right num" data-label="Khách trúng ${days} ngày">${fmt(wonIn.get(p.id) ?? 0)}</td>
         <td data-label="Còn lại">${s.html}</td></tr>`).join('')}</tbody></table></div>
-      ${rows.length > SHORT ? `<div class="card-foot"><button class="link" data-more aria-expanded="${allStock}">${allStock ? 'Thu gọn' : `Xem cả ${rows.length} món`}</button></div>` : ''}`;
+      ${rows.length > SHORT ? `<div class="block-foot"><button class="link" data-more aria-expanded="${allStock}">${allStock ? 'Thu gọn' : `Xem cả ${rows.length} món`}</button></div>` : ''}`;
   };
 
   const drawRecent = (draws: Draw[]) => {
     $('#ov-recent').innerHTML = draws.length ? `<ul class="recent">${draws.map((d) => `<li>
         <span class="thumb"><img src="${prizeIconUrl(ctx.state.prizes.find((p) => p.id === d.prizeId)?.icon ?? 'giftbox')}" alt=""></span>
-        <span><b>${esc(d.prizeName)}</b><small><span class="mono">${esc(d.code)}</span> · ${clock(d.at)}</small></span>
-        ${codeStatus(d).html}</li>`).join('')}</ul>`
+        <span><b>${esc(d.prizeName)}</b><span class="mono code">${esc(d.code)}</span></span>
+        <span class="side">${codeStatus(d).html}<time>${clock(d.at)}</time></span></li>`).join('')}</ul>`
       : `<div class="empty">${icon('inbox', 28)}<b>Chưa phát mã nào</b><span>Mã hiện ở đây khi khách trúng món quà có mã.</span></div>`;
   };
 

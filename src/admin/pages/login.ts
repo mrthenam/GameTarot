@@ -1,5 +1,4 @@
 // Đăng nhập: a still from the game on one side, the account form on the other.
-import '@fontsource/cormorant-garamond/700.css';
 import art from '../../assets/img/admin_login.webp';
 import { api, auth } from '../api';
 import { esc, icon } from '../ui';
@@ -28,9 +27,11 @@ export function renderLogin(app: HTMLElement, shop: Shop, notice: string, done: 
   document.title = `Đăng nhập · Quản trị ${shop.gameTitle}`;
   app.innerHTML = `
     <div class="login">
-      <aside class="login-art" style="background-image:url('${art}')">
-        <div class="login-title"><small data-shop>${esc(shop.shopName)}</small><b data-title>${esc(shop.gameTitle)}</b></div>
-      </aside>
+      <div class="login-stage">
+      <figure class="login-card">
+        <div class="plate"><img src="${art}" alt="" width="1200" height="1296">
+          <figcaption class="login-title"><b data-title>${esc(shop.gameTitle)}</b><small data-shop>${esc(shop.shopName)}</small></figcaption></div>
+      </figure>
       <main class="login-main">
         <form class="login-form" id="login" novalidate>
           <h1>Đăng nhập trang quản trị</h1>
@@ -49,8 +50,9 @@ export function renderLogin(app: HTMLElement, shop: Shop, notice: string, done: 
           <p class="login-help" id="forgot-help" hidden>Vui lòng nhờ người quản trị hệ thống đặt lại mật khẩu trên máy chủ.</p>
           <button class="btn primary" type="submit">Đăng nhập</button>
         </form>
-        <footer>© ${new Date().getFullYear()} <span data-shop>${esc(shop.shopName || shop.gameTitle)}</span></footer>
       </main>
+      </div>
+      <footer>© ${new Date().getFullYear()} <span data-shop>${esc(shop.shopName || shop.gameTitle)}</span></footer>
     </div>`;
 
   const $ = <T extends HTMLElement>(q: string) => app.querySelector<T>(q)!;

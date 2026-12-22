@@ -34,11 +34,11 @@ export function renderPrizes(view: HTMLElement, ctx: Ctx, params: URLSearchParam
     const per = share >= 10 || share === 0 ? 100 : share >= 0.5 ? 1000 : 10000;
     const hits = (share / 100) * per;
     const rest = fb ? `“${esc(fb.name)}”` : 'quà dự phòng';
-    return `<section class="card odds"><div class="card-body">
+    return `<section class="well odds">
       <p>${share === 0 ? `Hiện mọi lượt bốc đều nhận ${rest}.` : `Cứ <b>${fmt(per)} lượt bốc</b> thì khoảng <b>${fmt(hits, hits < 10 ? 1 : 0)} lượt trúng quà</b>, các lượt còn lại nhận ${rest}.`}</p>
       <div class="split" role="img" aria-label="Trúng quà ${fmt(share, 4)}%, ${rest} ${fmt(100 - share, 4)}%"><i style="width:${share}%"></i><i></i></div>
       <div class="legend"><span>Trúng quà ${fmt(share, 4)}%</span><span>${fb ? esc(fb.name) : 'Quà dự phòng'} ${fmt(100 - share, 4)}%</span></div>
-    </div></section>`;
+    </section>`;
   };
 
   const row = (p: Prize, i: number) => {
@@ -52,7 +52,7 @@ export function renderPrizes(view: HTMLElement, ctx: Ctx, params: URLSearchParam
       <td data-label="Đang phát"><label class="switch" title="${p.fallback ? 'Quà dự phòng luôn bật' : 'Bật hoặc tạm ngừng phát món này'}">
         <input type="checkbox" data-act="toggle" ${p.active ? 'checked' : ''} ${p.fallback ? 'disabled' : ''} aria-label="Đang phát ${esc(p.name)}"><i></i></label></td>
       <td class="acts"><div class="row-actions">
-        <button class="btn sm" data-act="edit" aria-label="Sửa ${esc(p.name)}">${icon('edit', 15)}Sửa</button>
+        <button class="btn" data-act="edit" aria-label="Sửa ${esc(p.name)}">${icon('edit', 15)}Sửa</button>
         ${p.fallback ? '' : `<button class="icon-btn danger" data-act="delete" title="Xóa" aria-label="Xóa ${esc(p.name)}">${icon('trash', 17)}</button>`}
       </div></td>
     </tr>`;
@@ -60,15 +60,15 @@ export function renderPrizes(view: HTMLElement, ctx: Ctx, params: URLSearchParam
 
   const draw = () => {
     const prizes = ctx.state.prizes;
-    view.innerHTML = `${summary(prizes)}
-      <section class="card" style="margin-top:20px">
-        <div class="card-head"><div><h2>Danh sách quà</h2><p>${prizes.length} món, ${prizes.filter((p) => p.active).length} món đang phát</p></div></div>
-        <div class="card-body flush"><div class="table-wrap"><table class="table stack-sm">
+    view.innerHTML = `<div class="page">${summary(prizes)}
+      <section class="block">
+        <div class="block-head"><div><h2>Danh sách quà</h2><p>${prizes.length} món, ${prizes.filter((p) => p.active).length} món đang phát</p></div></div>
+        <div class="table-wrap"><table class="table stack-sm">
           <thead><tr><th>Món quà</th><th>Tỉ lệ trúng</th><th>Còn lại</th><th class="right">Trúng hôm nay</th><th>Đang phát</th><th></th></tr></thead>
           <tbody>${prizes.map(row).join('')}</tbody>
-        </table></div></div>
-        <div class="card-foot"><span>Món hết giải, đủ số trong ngày hoặc tạm ngừng sẽ nhường phần của mình cho quà dự phòng.</span></div>
-      </section>`;
+        </table></div>
+        <p class="block-note">Món hết giải, đủ số trong ngày hoặc tạm ngừng sẽ nhường phần của mình cho quà dự phòng.</p>
+      </section></div>`;
   };
 
   /** Save the whole list; on success the page re-renders from the server's answer. */
@@ -109,7 +109,7 @@ export function renderPrizes(view: HTMLElement, ctx: Ctx, params: URLSearchParam
           <input class="input num" id="f-extra" name="extraTurns" type="number" inputmode="numeric" min="0" max="5" step="1" value="${p.extraTurns}"></div>
         <h3 class="section-title span-2">Tùy chọn</h3>
         <div class="span-2">
-          <label class="switch-row" style="border-top:0"><span><b>Đang phát</b><span class="hint">Tắt để tạm ngừng phát món này.</span></span>
+          <label class="switch-row"><span><b>Đang phát</b><span class="hint">Tắt để tạm ngừng phát món này.</span></span>
             <span class="switch"><input type="checkbox" name="active" ${p.active ? 'checked' : ''}><i></i></span></label>
           <label class="switch-row"><span><b>Phát mã quà</b><span class="hint">Khách đưa mã này tại quầy để nhận quà.</span></span>
             <span class="switch"><input type="checkbox" name="voucher" ${p.voucher ? 'checked' : ''}><i></i></span></label>
@@ -130,7 +130,7 @@ export function renderPrizes(view: HTMLElement, ctx: Ctx, params: URLSearchParam
       const rate = Number(input('#f-rate').value) || 0;
       const total = otherSum + (input('[name=active]').checked ? rate : 0);
       el('#rate-hint').innerHTML = total > 100.0001
-        ? `<span style="color:var(--danger)">Tổng các món sẽ là ${fmt(total, 4)}%, vượt 100%. Món này chỉ đặt được tối đa ${fmt(Math.max(0, 100 - otherSum), 4)}%.</span>`
+        ? `<span class="hint bad">Tổng các món sẽ là ${fmt(total, 4)}%, vượt 100%. Món này chỉ đặt được tối đa ${fmt(Math.max(0, 100 - otherSum), 4)}%.</span>`
         : `${odds(rate).replace(/^k/, 'K')}. Đặt được tối đa ${fmt(Math.max(0, 100 - otherSum), 4)}%.`;
       const qty = input('#f-qty').value;
       el('#qty-hint').textContent = p.won === 0 ? 'Để trống nếu không giới hạn.' : qty !== '' && !fb ? `Đã trúng ${fmt(p.won)}, còn ${fmt(Math.max(0, Number(qty) - p.won))}.` : `Đã trúng ${fmt(p.won)}.`;

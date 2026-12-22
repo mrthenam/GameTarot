@@ -1,0 +1,117 @@
+/* Velvet and ivory: the game's plum as the one signal, gold only on the velvet field, warm ivory paper.
+   Every colour and face in the admin comes from this file. */
+:root {
+  color-scheme: light;
+  --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px; --space-4xl: 144px;
+  --text-xs: 0.8125rem; --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.2rem; --text-xl: 1.44rem; --text-2xl: 1.728rem; --text-3xl: 2.074rem; --text-4xl: 2.488rem;
+  --text-display: var(--text-4xl); --text-section: var(--text-2xl); --text-title: var(--text-md);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --ease-in: cubic-bezier(0.7, 0, 0.84, 0); --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro: 120ms; --dur-short: 220ms; --dur-long: 420ms;
+  --z-base: 1; --z-raised: 10; --z-dropdown: 100; --z-sticky: 200; --z-sticky-nav: 300; --z-modal: 400; --z-toast: 500; --z-tooltip: 600;
+
+  /* paper and ink */
+  --color-paper: oklch(97.4% 0.007 85);
+  --color-paper-2: oklch(94.6% 0.01 82);
+  --color-paper-3: oklch(91.6% 0.012 80);
+  --color-raised: oklch(99.3% 0.004 85);
+  --color-ink: oklch(22% 0.03 315);
+  --color-ink-2: oklch(39% 0.025 315);
+  --color-muted: oklch(48.5% 0.02 315);
+  --color-rule: oklch(88.6% 0.012 80);
+  --color-edge: oklch(60% 0.018 315);
+  /* the signal: plum, for the primary action, the selection and focus */
+  --color-accent: oklch(42% 0.15 312);
+  --color-accent-hover: oklch(36% 0.13 312);
+  --color-accent-soft: oklch(93.2% 0.028 312);
+  --color-accent-ink: oklch(99.3% 0.004 85);
+  --color-focus: oklch(47% 0.19 312);
+  /* the velvet field: sidebar, bars, the gift counter, the sign-in page */
+  --color-field: oklch(20% 0.035 310);
+  --color-field-2: oklch(25.5% 0.04 310);
+  --color-field-rule: oklch(33% 0.04 310);
+  --color-field-edge: oklch(62% 0.035 305);
+  --color-field-ink: oklch(95.5% 0.012 85);
+  --color-field-ink-2: oklch(81% 0.03 305);
+  --color-seal: oklch(81.5% 0.11 82);
+  --color-seal-hover: oklch(87% 0.095 86);
+  --color-seal-ink: oklch(20% 0.035 310);
+  --color-seal-line: oklch(58% 0.08 78);
+  --color-ok-on-field: oklch(83% 0.12 158);
+  --color-bad-on-field: oklch(79% 0.11 25);
+  --color-info-on-field: oklch(84% 0.07 250);
+  /* states */
+  --color-success: oklch(46% 0.1 158);
+  --color-success-soft: oklch(94.6% 0.03 158);
+  --color-danger: oklch(50% 0.17 25);
+  --color-danger-soft: oklch(95.2% 0.025 25);
+  --color-danger-ink: oklch(99.3% 0.004 85);
+  --color-warning: oklch(49% 0.1 68);
+  --color-warning-soft: oklch(95% 0.035 85);
+  --color-info: oklch(47% 0.1 250);
+  --color-info-soft: oklch(95.2% 0.02 250);
+  /* the game's rarities */
+  --color-r-common: oklch(47% 0.08 225);
+  --color-r-common-soft: oklch(95% 0.02 225);
+  --color-r-rare: oklch(46% 0.14 285);
+  --color-r-rare-soft: oklch(95% 0.025 285);
+  --color-r-epic: oklch(47% 0.15 350);
+  --color-r-epic-soft: oklch(95% 0.025 350);
+  --color-r-legendary: oklch(49% 0.1 68);
+  --color-r-legendary-soft: oklch(95% 0.035 85);
+  /* charts: past days quiet, today in the signal */
+  --color-chart: oklch(63.5% 0.065 312);
+  --color-scrim: oklch(18% 0.03 310 / 0.52);
+  --color-shade: oklch(20% 0.03 315 / 0.22);
+  --color-hover: oklch(22% 0.03 315 / 0.045);
+  --color-on-field-hover: oklch(95% 0.012 85 / 0.07);
+
+  --font-display: "Cormorant Garamond", Georgia, "Times New Roman", serif;
+  --font-body: "Be Vietnam Pro", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --display-weight: 600;
+  --tracking-display: -0.01em;
+
+  --radius-sm: 4px; --radius: 6px; --radius-card: 8px; --radius-pill: 999px;
+  --shadow-pop: 0 16px 40px -12px var(--color-shade), 0 0 0 1px var(--color-hover);
+  --control: 40px; --control-lg: 48px;
+  --side-w: 256px; --tabbar-h: 62px;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --color-paper: oklch(16.5% 0.02 310);
+  --color-paper-2: oklch(20% 0.024 310);
+  --color-paper-3: oklch(23.5% 0.027 310);
+  --color-raised: oklch(21.5% 0.025 310);
+  --color-ink: oklch(94% 0.01 85);
+  --color-ink-2: oklch(82% 0.02 305);
+  --color-muted: oklch(72% 0.025 305);
+  --color-rule: oklch(29% 0.025 310);
+  --color-edge: oklch(56% 0.03 305);
+  --color-accent: oklch(75% 0.11 312);
+  --color-accent-hover: oklch(81% 0.09 312);
+  --color-accent-soft: oklch(30% 0.06 312);
+  --color-accent-ink: oklch(17% 0.03 310);
+  --color-focus: oklch(78% 0.13 312);
+  --color-field: oklch(20.5% 0.03 310);
+  --color-field-2: oklch(26% 0.035 310);
+  --color-success: oklch(80% 0.12 158);
+  --color-success-soft: oklch(28% 0.05 158);
+  --color-danger: oklch(77% 0.12 25);
+  --color-danger-soft: oklch(28% 0.06 25);
+  --color-danger-ink: oklch(17% 0.03 310);
+  --color-warning: oklch(82% 0.11 82);
+  --color-warning-soft: oklch(28% 0.045 75);
+  --color-info: oklch(80% 0.08 250);
+  --color-info-soft: oklch(28% 0.045 250);
+  --color-r-common: oklch(81% 0.08 225);
+  --color-r-common-soft: oklch(28% 0.04 225);
+  --color-r-rare: oklch(80% 0.1 285);
+  --color-r-rare-soft: oklch(29% 0.06 285);
+  --color-r-epic: oklch(81% 0.1 350);
+  --color-r-epic-soft: oklch(29% 0.06 350);
+  --color-r-legendary: oklch(82% 0.11 82);
+  --color-r-legendary-soft: oklch(28% 0.045 75);
+  --color-chart: oklch(50% 0.06 312);
+  --color-shade: oklch(5% 0.01 310 / 0.6);
+  --color-hover: oklch(94% 0.01 85 / 0.05);
+}

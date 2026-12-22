@@ -4,12 +4,12 @@ import { esc, icon, toast } from '../ui';
 import type { Ctx } from '../main';
 
 const section = (title: string, text: string, fields: string) => `
-  <div class="setting"><div><h2>${title}</h2><p>${text}</p></div><div class="form-grid" style="align-content:start">${fields}</div></div>`;
+  <div class="setting"><div><h2>${title}</h2><p>${text}</p></div><div class="form-grid">${fields}</div></div>`;
 
 export function renderSettings(view: HTMLElement, ctx: Ctx) {
   const s = ctx.state.settings;
   view.innerHTML = `
-    <form id="settings" class="card">
+    <form id="settings" class="settings">
       ${section('Cửa hàng', 'Các tên này hiện trong game, trên trang đăng nhập và trang quản trị.', `
         <div class="field"><label for="s-shop">Tên cửa hàng</label><input class="input" id="s-shop" name="shopName" value="${esc(s.shopName)}" autocomplete="organization"></div>
         <div class="field"><label for="s-title">Tên game <span class="req">*</span></label><input class="input" id="s-title" name="gameTitle" value="${esc(s.gameTitle)}" required></div>
@@ -25,13 +25,13 @@ export function renderSettings(view: HTMLElement, ctx: Ctx) {
         <div class="field"><label for="s-days">Hạn dùng</label>
           <div class="input-group"><input class="input num" id="s-days" name="voucherDays" type="number" inputmode="numeric" min="0" max="365" value="${s.voucherDays}"><span class="suffix">ngày</span></div>
           <span class="hint">Nhập 0 nếu mã không hết hạn.</span></div>
-        <div class="field"><label for="s-prefix">Chữ đầu mã</label><input class="input mono" id="s-prefix" name="codePrefix" value="${esc(s.codePrefix)}" maxlength="10" style="text-transform:uppercase" autocomplete="off" spellcheck="false">
+        <div class="field"><label for="s-prefix">Chữ đầu mã</label><input class="input upper" id="s-prefix" name="codePrefix" value="${esc(s.codePrefix)}" maxlength="10" autocomplete="off" spellcheck="false">
           <span class="hint">Mã sẽ là <span class="mono" id="s-sample"></span></span></div>
         <div class="field span-2"><label for="s-note">Lời dặn khi đổi quà</label><textarea class="textarea" id="s-note" name="redeemNote">${esc(s.redeemNote)}</textarea>
           <span class="hint">Hiện dưới mã quà trên điện thoại của khách.</span></div>`)}
       <div class="save-bar"><span class="muted" id="s-state" role="status"></span><button class="btn primary" type="submit" disabled>Lưu cài đặt</button></div>
     </form>
-    <form id="account" class="card" style="margin-top:20px" novalidate>
+    <form id="account" class="settings" novalidate>
       ${section('Tài khoản đăng nhập', 'Lưu xong, các máy khác đang mở trang này sẽ phải đăng nhập lại. Mỗi lần đăng nhập giữ được 12 giờ, hoặc 30 ngày nếu chọn ghi nhớ.', `
         <div class="field"><label for="a-user">Tài khoản</label><input class="input" id="a-user" name="username" value="${esc(ctx.state.account.username)}" autocomplete="username" autocapitalize="none" spellcheck="false" minlength="3" maxlength="40" required></div>
         <div class="field"><label for="a-cur">Mật khẩu hiện tại <span class="req">*</span></label><input class="input" id="a-cur" type="password" name="current" autocomplete="current-password" required></div>

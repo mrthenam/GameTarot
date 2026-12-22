@@ -183,7 +183,7 @@ Máy chủ (`server/botguard.mjs`) và game (`src/core/guard.ts`) chặn bot, c�
   - bốc quà và phát mã ngay trên máy chủ;
   - nhân viên tra và xác nhận đổi mã;
   - thống kê lượt bốc. Ngày đã qua chỉ đếm một lần rồi nhớ lại, vì máy chủ xử lý lần lượt từng việc và trang Tổng quan mở là đếm mỗi 30 giây. Đo ngày 21/12/2026 với 2 triệu lượt bốc: một lần cập nhật từ khoảng 1,8 giây còn khoảng 0,1 giây, nên người chơi không phải chờ;
-  - giao diện admin (`src/admin/`): màu và cỡ chữ khai báo ở đầu `admin.css` cho cả nền sáng và tối, chữ đạt độ tương phản 4,5:1, dùng được bằng bàn phím, nút trên màn hình cảm ứng cao ít nhất 44 px;
+  - giao diện admin (`src/admin/`), làm lại ngày 22/12/2026 theo Hallmark: nền ngà, chữ mực tím than; tiêu đề chữ có chân Cormorant Garamond, phần còn lại Be Vietnam Pro, mã quà chữ đều nét 16 px. Màu tím của game chỉ còn ở nút chính và mục đang chọn. Thanh menu, ô đổi quà và trang đăng nhập nằm trên nền nhung tím đậm viền vàng mảnh; nút chính trên nền nhung màu vàng. Trang đăng nhập là một lá bài (ảnh phù thủy, viền vàng kép, tên game và tên quán) bên cạnh khung đăng nhập. Màu, cỡ chữ, khoảng cách nằm trong `tokens.css` (nền sáng và tối), phần nền chung trong `base.css`, `admin.css` chỉ dùng các biến đó. Chữ đạt độ tương phản 4,5:1, dùng được bằng bàn phím, nút trên màn hình cảm ứng cao ít nhất 44 px. Bộ kiểm tra Hallmark (`sloplint`): bản cũ 124 lỗi, bản mới 0;
   - chuyển nhà: `SEED_DATA` (từ `scripts/export_seed.mjs`) gộp lượt bốc, người chơi và số giải đã phát của máy chủ cũ vào máy chủ mới một lần duy nhất, giữ nguyên các lượt đã có ở đó.
 
 ## Còn lại / gợi ý
@@ -236,7 +236,7 @@ Script dùng Chrome thật có GPU, bước thời gian cố định 1/30 s (`?c
 | Phù thủy tư thế chữ T | Ảnh tham chiếu toàn thân để tạo mô hình 3D trên Tripo | — (chưa dùng trong game) | `asset_src/witch3d/witch_tpose_clean.png` | 10¢ |
 | Âm thanh | Nhạc nền và hiệu ứng tổng hợp bằng WebAudio | vòng lặp 8 ô nhịp, 72 BPM | `src/audio/audio.ts` | 0 |
 | Giọng phù thủy (47 câu) | Gemini TTS `gemini-2.5-flash-preview-tts`, giọng Erinome (cô gái trẻ giọng Bắc, nói nhanh): 22 lời đọc lá bài và 25 câu thoại. Lời lấy từ `src/data/tarot.ts` và `src/data/lines.ts` | MP3 mono 24 kHz, 48 kbps, tổng 4,3 phút, 1,7 MB; tải khi cần | `public/voice/*.mp3` và `manifest.json` (từ `npm run voice`); các bản thử giọng trong `asset_src/voice/` | ≈ 0,35 $ cho bản đầu (ước tính), ≈ 0,46 $ cho bản giọng Vindemiatrix thu trước đó, dưới 0,2 $ cho bản rút gọn tháng 12/2026 (ước tính) |
-| Ảnh trang đăng nhập quản trị | Chụp từ chính game: phù thủy, quạt bài, cửa sổ trăng | 1200×1296, phủ nửa trái màn hình (dải trên cùng ở điện thoại) | `src/assets/img/admin_login.webp` | 0 |
+| Ảnh trang đăng nhập quản trị | Chụp từ chính game: phù thủy, quạt bài, cửa sổ trăng | 1200×1296, cắt thành lá bài 2:3 viền vàng (dải ngang trên cùng ở điện thoại) | `src/assets/img/admin_login.webp` | 0 |
 | Texture thủ tục | Phong ấn, vòng ma thuật, tia sáng, dấu bốn nguyên tố, con số La Mã, khăn nhung, tường đá | — | `src/scene/textures.ts` | 0 |
 
 **Tổng chi phí tạo tài nguyên: ≈ 3,09 $.**
