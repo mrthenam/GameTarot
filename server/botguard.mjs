@@ -9,6 +9,8 @@
 //    Playwright/Puppeteer/Selenium traces, a DevTools-protocol client such as an AI browser agent,
 //    headless hints) and solves a short proof of work. Passing sets a signed HttpOnly cookie for 12
 //    hours; without it every file and /api/ call answers 403, so tools that don't run JS get nothing.
+//    Framed in another site (a Zalo Mini App) a phone may refuse that cookie. The pass then goes in
+//    the address instead, /~<pass>/, which every relative URL of the game carries along.
 // 3. In game, src/core/guard.ts drops synthetic and "teleport" clicks and re-checks for automation;
 //    a flagged session is reported to /__guard/flag, which voids the pass and holds that browser off
 //    for a while.
@@ -17,7 +19,9 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import { clientIp, trustProxy } from './net.mjs';
 
 const COOKIE = 'tg_pass';
+const PROBE = 'tg_try'; // set with the challenge: does this browser give cookies back?
 const PASS_MS = 12 * 3600000;
+const PATH_PASS_MS = 7 * 86400000; // longer, so that the files cached under that address stay useful
 const RENEW_MS = 6 * 3600000; // a page load renews a pass with less than this left
 const CHALLENGE_MS = 10 * 60000;
 const FLAG_MS = 15 * 60000;
@@ -90,23 +94,31 @@ export function createBotGuard(opts = {}) {
     log(`[guard] ${what} · ${ip} · ${detail || String(req.headers['user-agent'] ?? '-').slice(0, 90)}`);
   };
 
-  // ---------------------------------------------------------------- the pass cookie
-  function readPass(req) {
-    const m = new RegExp(`(?:^|;\\s*)${COOKIE}=(\\d+)\\.([\\w-]+)\\.([\\w-]+)`).exec(req.headers.cookie ?? '');
+  // ---------------------------------------------------------------- the pass: a cookie, or in the address
+  function checkPass(req, text) {
+    const m = /^(\d+)\.([\w-]+)\.([\w-]+)$/.exec(text ?? '');
     if (!m) return null;
     const [, exp, id, sig] = m;
     if (Number(exp) < Date.now() || revoked.has(id)) return null;
     if (!sameSig(sig, mac(`${exp}.${id}.${fingerprint(req)}`))) return null;
     return { exp: Number(exp), id };
   }
-  function setPass(req, res) {
-    const exp = Date.now() + PASS_MS;
+  const readCookie = (req, name) => new RegExp(`(?:^|;\\s*)${name}=([^;\\s]*)`).exec(req.headers.cookie ?? '')?.[1];
+  const readPass = (req, inPath) => {
+    const p = checkPass(req, inPath);
+    return p ? { ...p, inPath: true } : checkPass(req, readCookie(req, COOKIE));
+  };
+  function newPass(req, ms) {
+    const exp = Date.now() + ms;
     const id = b64(randomBytes(9));
-    res.setHeader('Set-Cookie', cookie(req, `${exp}.${id}.${mac(`${exp}.${id}.${fingerprint(req)}`)}`, PASS_MS / 1000));
+    return `${exp}.${id}.${mac(`${exp}.${id}.${fingerprint(req)}`)}`;
   }
-  const cookie = (req, value, maxAge) => {
+  const setPass = (req, res) => res.setHeader('Set-Cookie', cookie(req, COOKIE, newPass(req, PASS_MS), PASS_MS / 1000));
+  // None + Partitioned lets a browser keep the cookie inside a frame, for that one site around it. The
+  // pass opens the game and nothing else (the admin signs in with a token), so Lax protects nothing here.
+  const cookie = (req, name, value, maxAge) => {
     const https = req.socket.encrypted || (trustProxy && req.headers['x-forwarded-proto'] === 'https');
-    return `${COOKIE}=${value}; Path=/; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${https ? '; Secure' : ''}`;
+    return `${name}=${value}; Path=/; Max-Age=${maxAge}; HttpOnly; ${https ? 'SameSite=None; Secure; Partitioned' : 'SameSite=Lax'}`;
   };
 
   // ---------------------------------------------------------------- answers
@@ -152,6 +164,7 @@ export function createBotGuard(opts = {}) {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Robots-Tag', ROBOTS);
+    res.setHeader('Set-Cookie', cookie(req, PROBE, '1', CHALLENGE_MS / 1000));
     res.end(CHALLENGE_PAGE.replace('__TOKEN__', JSON.stringify(token)));
     return true;
   }
@@ -176,23 +189,30 @@ export function createBotGuard(opts = {}) {
     if (hard.length) return fail(`automation:${hard.join(',')}`);
     if (soft.length >= 2) return fail(`automation:${soft.join(',')}`);
     if ((held.get(`${ip}|${fp}`) ?? 0) > Date.now()) return fail('held');
+    if (b.path === true || readCookie(req, PROBE) !== '1') return send(res, 200, { ok: true, pass: newPass(req, PATH_PASS_MS) });
     setPass(req, res);
     return send(res, 200, { ok: true });
   }
 
-  async function flag(req, res) {
-    const pass = readPass(req);
+  async function flag(req, res, inPath) {
+    const pass = readPass(req, inPath);
     if (!pass) return send(res, 200, { ok: true });
     const b = (await body(req)) ?? {};
     revoked.set(pass.id, pass.exp);
     held.set(`${clientIp(req)}|${fingerprint(req)}`, Date.now() + FLAG_MS);
     note('khóa phiên', req, `${String(b.reason ?? '?').slice(0, 40)} · ${String(req.headers['user-agent'] ?? '-').slice(0, 70)}`);
-    res.setHeader('Set-Cookie', cookie(req, '', 0));
+    res.setHeader('Set-Cookie', cookie(req, COOKIE, '', 0));
     return send(res, 200, { ok: true });
   }
 
   // ---------------------------------------------------------------- the gate
   return async function guard(req, res) {
+    // A pass in the address comes off here: the rest of the server sees the plain one.
+    const [, inPath, rest] = /^\/~([^/?]*)(.*)$/s.exec(req.url ?? '') ?? [];
+    if (inPath !== undefined) {
+      req.url = rest.startsWith('/') ? rest : `/${rest}`;
+      res.setHeader('Referrer-Policy', 'same-origin');
+    }
     const url = new URL(req.url ?? '/', 'http://x');
     const p = url.pathname;
     try {
@@ -214,13 +234,14 @@ export function createBotGuard(opts = {}) {
         return deny(res, 403, p.includes('/api/'), 'Không cho phép truy cập tự động (bot, công cụ, AI).');
       }
       if (req.method === 'POST' && p.endsWith('/__guard/verify')) return await verify(req, res);
-      if (req.method === 'POST' && p.endsWith('/__guard/flag')) return await flag(req, res);
+      if (req.method === 'POST' && p.endsWith('/__guard/flag')) return await flag(req, res, inPath);
 
-      const pass = readPass(req);
+      const pass = readPass(req, inPath);
       const page = (req.method === 'GET' || req.method === 'HEAD') && !p.includes('/api/')
         && (req.headers['sec-fetch-dest'] === 'document' || String(req.headers.accept ?? '').includes('text/html'));
-      if (pass) {
-        if (page && pass.exp - Date.now() < RENEW_MS) setPass(req, res);
+      const ending = pass && page && pass.exp - Date.now() < RENEW_MS;
+      if (pass && !(ending && pass.inPath)) { // an address can't be renewed in place: solve a new one
+        if (ending) setPass(req, res);
         res.setHeader('X-Robots-Tag', ROBOTS);
         return false;
       }
@@ -326,6 +347,27 @@ const CHALLENGE_PAGE = `<!doctype html>
     document.getElementById('t').textContent = title;
     document.getElementById('m').textContent = text;
   }
+  // Where the pass goes when this browser gives no cookie back: in front of the address asked for. It is
+  // kept, so that the next visit has the same address, finds its files in the cache and skips the work.
+  function store(kind, key, value) {
+    try {
+      var s = window[kind];
+      if (value === undefined) return s.getItem(key);
+      if (value === null) s.removeItem(key); else s.setItem(key, value);
+    } catch (e) {}
+    return null;
+  }
+  function enter(pass) {
+    location.replace('/~' + pass + (location.pathname.replace(/^\\/~[^\\/]*/, '') || '/') + location.search + location.hash);
+  }
+  var kept = store('localStorage', 'tg_pass');
+  if (kept) {
+    if (parseInt(kept, 10) - Date.now() > ${RENEW_MS} && location.pathname.indexOf('/~' + kept) !== 0) return enter(kept);
+    store('localStorage', 'tg_pass', null);
+  }
+  // Back here moments after a cookie was set: it did not stick. Never go round in circles.
+  var lost = Date.now() - store('sessionStorage', 'tg_try') < 30000;
+
   var found = signals();
   var n = 0, shift = 32 - C.d;
   function work() {
@@ -340,12 +382,21 @@ const CHALLENGE_PAGE = `<!doctype html>
     x.open('POST', '__guard/verify');
     x.setRequestHeader('Content-Type', 'application/json');
     x.onload = function () {
-      if (x.status === 200) return location.replace(location.href);
+      if (x.status === 200) {
+        var pass = '';
+        try { pass = JSON.parse(x.responseText).pass; } catch (e) {}
+        if (pass) {
+          store('localStorage', 'tg_pass', pass);
+          return enter(pass);
+        }
+        store('sessionStorage', 'tg_try', String(Date.now()));
+        return location.replace(location.href);
+      }
       if (x.status === 429) return stop('Quá nhiều lượt thử', 'Hãy thử lại sau ít phút.');
       stop('Không thể vào phòng', 'Trang này chỉ dành cho người chơi trên trình duyệt thật. Hệ thống phát hiện trình duyệt đang bị điều khiển tự động (bot, công cụ hoặc AI). Nếu bạn là người chơi, hãy tắt công cụ đó (kể cả DevTools) rồi tải lại trang.');
     };
     x.onerror = function () { stop('Mất kết nối', 'Kiểm tra mạng rồi tải lại trang.'); };
-    x.send(JSON.stringify({ c: C.c, t: C.t, d: C.d, s: C.s, n: n, signals: found }));
+    x.send(JSON.stringify({ c: C.c, t: C.t, d: C.d, s: C.s, n: n, signals: found, path: lost }));
   }
   setTimeout(work, 30);
 })();

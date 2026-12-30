@@ -118,6 +118,8 @@ Máy chủ (`server/botguard.mjs`) và game (`src/core/guard.ts`) chặn bot, c�
 | Trang thử thách | Công cụ không chạy JavaScript. Playwright, Puppeteer, Selenium và AI điều khiển Chrome qua DevTools Protocol, kể cả khi đã giấu cờ `webdriver` và giả User-Agent | Trình duyệt chưa có vé nhận trang "Đang mở cánh cửa…": trang dò dấu hiệu tự động hóa và giải một bài proof-of-work (khoảng 0,1 giây). Qua thì nhận cookie `tg_pass` (HttpOnly, ký HMAC, gắn với trình duyệt, hạn 12 giờ). Không có vé thì mọi file và API đều trả 403. |
 | Trong game | Click giả bằng JavaScript, click "dịch chuyển" (con trỏ nhảy thẳng vào nút, kiểu AI agent bấm), công cụ gắn vào giữa phiên | Bỏ qua các cú click đó. Sau 3 lần, hoặc khi phát hiện DevTools Protocol, game khóa phiên; máy chủ hủy vé và chặn trình duyệt đó 15 phút. Chạm (điện thoại) và bút không bị xét. |
 
+**Khi nhúng trong Zalo Mini App** (web nằm trong khung của trang khác), điện thoại có thể không giữ cookie. Trang thử thách tự nhận ra: trình duyệt không trả cookie dò `tg_try` thì vé đi theo địa chỉ, dạng `/~<vé>/`, dùng 7 ngày và được nhớ lại cho lần mở sau. Mọi đường dẫn trong game là tương đối nên tự mang theo vé; đừng đổi sang đường dẫn bắt đầu bằng `/`. Trước 30/12/2026 vé chỉ có cookie nên trang cứ tải lại rồi báo "Quá nhiều lượt thử".
+
 - `robots.txt` cấm mọi bot. Trang có thẻ `noindex, noai, noimageai` và header `X-Robots-Tag`.
 - Bản phát hành không còn `window.__game` hay `window.__voice` (chỉ có trong dev cho script quay video), nên script không gọi thẳng được hàm của game.
 - Biến môi trường: `BOT_GUARD=off` để tắt; `BOT_GUARD=on npm run dev` để thử trong dev; `TRUST_PROXY=1` khi chạy sau một proxy khác Railway, để máy chủ đọc đúng IP khách.
